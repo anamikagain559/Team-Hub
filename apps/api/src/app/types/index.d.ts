@@ -5,6 +5,7 @@ declare global {
     interface Request {
       user: JwtPayload | null;
       workspaceMember: any;
+      orgMember: any;
     }
   }
 }

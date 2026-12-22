@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
@@ -12,9 +13,27 @@ enum UserRole {
   MEMBER
 }
 
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
 enum WorkspaceRole {
   ADMIN
   MEMBER
+}
+
+enum ProjectStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
 }
 
 enum GoalStatus {
@@ -32,46 +51,101 @@ enum Priority {
 }
 
 model User {
-  id            String            @id @default(uuid())
-  email         String            @unique
-  password      String
-  name          String
-  avatar        String?
-  role          UserRole          @default(MEMBER)
-  workspaces    WorkspaceMember[]
-  goals         Goal[]
-  announcements Announcement[]    @relation("AnnouncementAuthor")
-  actionItems   ActionItem[]
-  comments      Comment[]
-  reactions     Reaction[]
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  id              String               @id @default(uuid())
+  email           String               @unique
+  password        String
+  name            String
+  avatar          String?
+  role            UserRole             @default(MEMBER)
+  organizations   OrganizationMember[]
+  workspaces      WorkspaceMember[]
+  ledProjects     Project[]            @relation("ProjectLead")
+  goals           Goal[]
+  announcements   Announcement[]       @relation("AnnouncementAuthor")
+  actionItems     ActionItem[]
+  comments        Comment[]
+  taskComments    TaskComment[]
+  taskAttachments TaskAttachment[]
+  reactions       Reaction[]
+  activities      Activity[]           @relation("ActivityActor")
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+}
+
+model Organization {
+  id          String               @id @default(uuid())
+  name        String
+  slug        String               @unique
+  description String?
+  logo        String?
+  plan        SubscriptionPlan     @default(FREE)
+  members     OrganizationMember[]
+  workspaces  Workspace[]
+  activities  Activity[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           OrgRole      @default(MEMBER)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([userId, organizationId])
 }
 
 model Workspace {
-  id            String            @id @default(uuid())
-  name          String
-  description   String?
-  accentColor   String            @default("#3b82f6")
-  members       WorkspaceMember[]
-  goals         Goal[]
-  announcements Announcement[]
-  actionItems   ActionItem[]
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  id             String            @id @default(uuid())
+  name           String
+  slug           String?
+  description    String?
+  accentColor    String            @default("#3b82f6")
+  organizationId String?
+  organization   Organization?     @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  members        WorkspaceMember[]
+  projects       Project[]
+  goals          Goal[]
+  announcements  Announcement[]
+  actionItems    ActionItem[]
+  activities     Activity[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
 }
 
 model WorkspaceMember {
   id          String        @id @default(uuid())
   userId      String
-  user        User          @relation(fields: [userId], references: [id])
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspaceId String
-  workspace   Workspace     @relation(fields: [workspaceId], references: [id])
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   role        WorkspaceRole @default(MEMBER)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
   @@unique([userId, workspaceId])
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  name        String
+  key         String
+  description String?
+  color       String        @default("#6366f1")
+  status      ProjectStatus @default(ACTIVE)
+  workspaceId String
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  leadId      String?
+  lead        User?         @relation("ProjectLead", fields: [leadId], references: [id], onDelete: SetNull)
+  deadline    DateTime?
+  tasks       ActionItem[]
+  activities  Activity[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 }
 
 model Goal {
@@ -96,7 +170,7 @@ model Milestone {
   title     String
   progress  Int      @default(0)
   goalId    String
-  goal      Goal     @relation(fields: [goalId], references: [id])
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -117,20 +191,50 @@ model Announcement {
 }
 
 model ActionItem {
-  id          String     @id @default(uuid())
+  id          String           @id @default(uuid())
   title       String
-  description String?
+  description String?          @db.Text
   assigneeId  String
-  assignee    User       @relation(fields: [assigneeId], references: [id])
+  assignee    User             @relation(fields: [assigneeId], references: [id])
   goalId      String?
-  goal        Goal?      @relation(fields: [goalId], references: [id])
+  goal        Goal?            @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  projectId   String?
+  project     Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
   workspaceId String
-  workspace   Workspace  @relation(fields: [workspaceId], references: [id])
-  priority    Priority   @default(MEDIUM)
-  status      String     @default("TODO")
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  priority    Priority         @default(MEDIUM)
+  status      String           @default("TODO")
+  position    Int              @default(0)
   dueDate     DateTime?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  comments    TaskComment[]
+  attachments TaskAttachment[]
+  activities  Activity[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model TaskComment {
+  id        String     @id @default(uuid())
+  content   String     @db.Text
+  taskId    String
+  task      ActionItem @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model TaskAttachment {
+  id           String     @id @default(uuid())
+  fileName     String
+  fileUrl      String
+  fileType     String?
+  fileSize     Int?
+  taskId       String
+  task         ActionItem @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedById String
+  uploadedBy   User       @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
 }
 
 model Comment {
@@ -139,7 +243,7 @@ model Comment {
   userId         String
   user           User         @relation(fields: [userId], references: [id])
   announcementId String
-  announcement   Announcement @relation(fields: [announcementId], references: [id])
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 }
@@ -150,18 +254,49 @@ model Reaction {
   userId         String
   user           User         @relation(fields: [userId], references: [id])
   announcementId String
-  announcement   Announcement @relation(fields: [announcementId], references: [id])
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
   createdAt      DateTime     @default(now())
 
   @@unique([userId, announcementId, emoji])
 }
 
 model Activity {
-  id        String   @id @default(uuid())
-  content   String
-  goalId    String
-  goal      Goal     @relation(fields: [goalId], references: [id])
-  createdAt DateTime @default(now())
+  id             String        @id @default(uuid())
+  action         String        @default("UPDATED")
+  content        String
+  actorId        String?
+  actor          User?         @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspaceId    String?
+  workspace      Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId      String?
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  taskId         String?
+  task           ActionItem?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  goalId         String?
+  goal           Goal?         @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+}
+
+model Invitation {
+  id             String           @id @default(uuid())
+  email          String
+  token          String           @unique
+  organizationId String?
+  workspaceId    String?
+  role           String           @default("MEMBER")
+  invitedById    String
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 }
 
 model Notification {

@@ -25,7 +25,17 @@ import { cn } from '@/lib/utils';
 import EditWorkspaceModal from '@/components/EditWorkspaceModal';
 
 export default function WorkspacesPage() {
-  const { workspaces, fetchWorkspaces, setCurrentWorkspace, deleteWorkspace, isLoading } = useWorkspaceStore();
+  const {
+    organizations,
+    currentOrganization,
+    fetchOrganizations,
+    setCurrentOrganization,
+    workspaces,
+    fetchWorkspaces,
+    setCurrentWorkspace,
+    deleteWorkspace,
+    isLoading,
+  } = useWorkspaceStore();
   const { accessToken, user, logout, fetchMe } = useAuthStore();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -42,8 +52,16 @@ export default function WorkspacesPage() {
       return;
     }
     fetchMe();
+    fetchOrganizations();
     fetchWorkspaces();
   }, [accessToken]);
+
+  // Super Admin has a dedicated standalone dashboard with no workspace shell
+  useEffect(() => {
+    if (user?.role === 'ADMIN') {
+      router.replace('/admin');
+    }
+  }, [user?.role]);
 
   const handleSelectWorkspace = (workspace) => {
     setCurrentWorkspace(workspace);
@@ -148,24 +166,45 @@ export default function WorkspacesPage() {
           <div className="space-y-3">
             <div className="flex items-center space-x-2 text-primary">
               <Sparkles className="h-4 w-4" />
-              <span className="text-[10px] font-black uppercase tracking-[0.3em]">Personal Workspace</span>
+              <span className="text-[10px] font-black uppercase tracking-[0.3em]">
+                {currentOrganization
+                  ? `${currentOrganization.name} • ${currentOrganization.plan} Plan`
+                  : 'Organization Workspace Hub'}
+              </span>
             </div>
             <h1 className="text-5xl font-black tracking-tighter text-white lg:text-6xl">
-              Welcome, <span className="bg-clip-text text-transparent bg-gradient-to-r from-white to-white/40">{user?.name?.split(' ')[0]}</span>
+              {currentOrganization ? currentOrganization.name : `Welcome, ${user?.name?.split(' ')[0] || ''}`}
             </h1>
             <p className="text-lg text-muted-foreground font-medium max-w-xl leading-relaxed">
-              Your digital command center is ready. Access your hubs or establish a new base of operations.
+              Create and manage multiple workspaces for your teams, projects, and departments under your organization.
             </p>
+            {organizations.length > 1 && (
+              <div className="flex flex-wrap gap-2 pt-2">
+                {organizations.map((org) => (
+                  <button
+                    key={org.id}
+                    onClick={() => setCurrentOrganization(org)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold border transition-all ${
+                      currentOrganization?.id === org.id
+                        ? 'border-indigo-500 bg-indigo-500/20 text-white'
+                        : 'border-white/10 bg-white/5 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {org.name} ({org.plan})
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           
-          <div className="flex items-center space-x-6">
-             {user?.role?.toUpperCase() === 'ADMIN' && (
+          <div className="flex items-center space-x-4">
+             {(!currentOrganization || ['OWNER', 'ADMIN'].includes(currentOrganization.currentUserRole)) && (
                <button 
                   onClick={() => setIsModalOpen(true)}
-                  className="group flex items-center space-x-3 px-5 py-2.5 rounded-xl bg-primary text-white font-black text-[10px] uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
+                  className="group flex items-center space-x-3 px-5 py-3 rounded-xl bg-primary text-white font-black text-[11px] uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
                 >
                   <Plus className="h-4 w-4 stroke-[4px]" />
-                  <span>New Hub</span>
+                  <span>New Workspace</span>
                 </button>
              )}
 
@@ -198,7 +237,9 @@ export default function WorkspacesPage() {
             </div>
           ) : (
             <>
-              {workspaces.map((ws) => (
+              {workspaces
+                .filter((ws) => !currentOrganization || !ws.organizationId || ws.organizationId === currentOrganization.id)
+                .map((ws) => (
                 <div
                   key={ws.id}
                   onClick={() => handleSelectWorkspace(ws)}
@@ -297,7 +338,7 @@ export default function WorkspacesPage() {
               ))}
 
               {/* Advanced Create Card */}
-              {user?.role?.toUpperCase() === 'ADMIN' && (
+              {(!currentOrganization || ['OWNER', 'ADMIN'].includes(currentOrganization.currentUserRole)) && (
                 <div 
                   onClick={() => setIsModalOpen(true)}
                   className="group relative flex flex-col transition-all duration-500 hover:-translate-y-2"

@@ -6,14 +6,276 @@ import { getApiUrl } from '../lib/urlHelper';
 const API_URL = getApiUrl();
 
 const useWorkspaceStore = create((set, get) => ({
+  organizations: [],
+  currentOrganization: null,
+  currentOrganizationId: typeof window !== 'undefined' ? localStorage.getItem('currentOrganizationId') : null,
   workspaces: [],
   currentWorkspace: null,
   currentWorkspaceId: typeof window !== 'undefined' ? localStorage.getItem('currentWorkspaceId') : null,
+  projects: [],
+  activities: [],
   goals: [],
   tasks: [],
   announcements: [],
   isLoading: false,
   isFetchingAnnouncements: false,
+
+  // --- Organizations (Multi-Tenant SaaS) ---
+  fetchOrganizations: async () => {
+    const { accessToken } = useAuthStore.getState();
+    try {
+      const response = await axios.get(`${API_URL}/organizations`, {
+        headers: { Authorization: accessToken }
+      });
+      const organizations = response.data.data || [];
+      const savedOrgId = get().currentOrganizationId;
+      let orgToSet = savedOrgId ? organizations.find(o => o.id === savedOrgId) : null;
+      if (!orgToSet && organizations.length > 0) {
+        orgToSet = organizations[0];
+      }
+      set({
+        organizations,
+        currentOrganization: orgToSet,
+        currentOrganizationId: orgToSet?.id || null,
+      });
+      return organizations;
+    } catch (error) {
+      console.error('Failed to fetch organizations:', error);
+      return [];
+    }
+  },
+
+  setCurrentOrganization: (org) => {
+    if (typeof window !== 'undefined' && org) {
+      localStorage.setItem('currentOrganizationId', org.id);
+    }
+    set({
+      currentOrganization: org,
+      currentOrganizationId: org?.id || null,
+    });
+  },
+
+  createOrganization: async (orgData) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(`${API_URL}/organizations`, orgData, {
+      headers: { Authorization: accessToken }
+    });
+    const newOrg = response.data.data;
+    set((state) => ({
+      organizations: [...state.organizations, newOrg],
+      currentOrganization: newOrg,
+      currentOrganizationId: newOrg.id,
+    }));
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('currentOrganizationId', newOrg.id);
+    }
+    return newOrg;
+  },
+
+  fetchOrganizationDetails: async (organizationId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.get(`${API_URL}/organizations/${organizationId}`, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  updateOrganization: async (organizationId, orgData) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.patch(`${API_URL}/organizations/${organizationId}`, orgData, {
+      headers: { Authorization: accessToken }
+    });
+    const updated = response.data.data;
+    set((state) => ({
+      organizations: state.organizations.map(o => o.id === organizationId ? { ...o, ...updated } : o),
+      currentOrganization: state.currentOrganization?.id === organizationId
+        ? { ...state.currentOrganization, ...updated }
+        : state.currentOrganization,
+    }));
+    return updated;
+  },
+
+  inviteOrgMember: async (organizationId, payload) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(`${API_URL}/organizations/${organizationId}/members`, payload, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  updateOrgMemberRole: async (organizationId, memberId, role) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.patch(`${API_URL}/organizations/${organizationId}/members/${memberId}`, { role }, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  removeOrgMember: async (organizationId, memberId) => {
+    const { accessToken } = useAuthStore.getState();
+    await axios.delete(`${API_URL}/organizations/${organizationId}/members/${memberId}`, {
+      headers: { Authorization: accessToken }
+    });
+  },
+
+  fetchSuperAdminOverview: async () => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.get(`${API_URL}/organizations/admin/overview`, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  adminUpdateOrgPlan: async (organizationId, plan) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.patch(
+      `${API_URL}/organizations/admin/${organizationId}/plan`,
+      { plan },
+      { headers: { Authorization: accessToken } }
+    );
+    return response.data.data;
+  },
+
+  adminCreateOrg: async (payload) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(`${API_URL}/organizations/admin`, payload, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  adminUpdateOrg: async (organizationId, payload) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.patch(`${API_URL}/organizations/admin/${organizationId}`, payload, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  adminDeleteOrg: async (organizationId) => {
+    const { accessToken } = useAuthStore.getState();
+    await axios.delete(`${API_URL}/organizations/admin/${organizationId}`, {
+      headers: { Authorization: accessToken }
+    });
+  },
+
+  // --- Projects (Kanban Boards) ---
+  fetchProjects: async (workspaceId) => {
+    const { accessToken } = useAuthStore.getState();
+    set({ isLoading: true });
+    try {
+      const response = await axios.get(`${API_URL}/projects/workspace/${workspaceId}`, {
+        headers: { Authorization: accessToken }
+      });
+      set({ projects: response.data.data || [], isLoading: false });
+      return response.data.data || [];
+    } catch (error) {
+      set({ isLoading: false });
+      return [];
+    }
+  },
+
+  createProject: async (projectData) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(`${API_URL}/projects`, projectData, {
+      headers: { Authorization: accessToken }
+    });
+    const newProject = response.data.data;
+    set((state) => ({
+      projects: [{ ...newProject, stats: { totalTasks: 0, completedTasks: 0, overdueTasks: 0, progress: 0 } }, ...state.projects]
+    }));
+    return newProject;
+  },
+
+  fetchProjectById: async (projectId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.get(`${API_URL}/projects/${projectId}`, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  updateProject: async (projectId, data) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.patch(`${API_URL}/projects/${projectId}`, data, {
+      headers: { Authorization: accessToken }
+    });
+    const updated = response.data.data;
+    set((state) => ({
+      projects: state.projects.map(p => p.id === projectId ? { ...p, ...updated } : p)
+    }));
+    return updated;
+  },
+
+  deleteProject: async (projectId) => {
+    const { accessToken } = useAuthStore.getState();
+    await axios.delete(`${API_URL}/projects/${projectId}`, {
+      headers: { Authorization: accessToken }
+    });
+    set((state) => ({
+      projects: state.projects.filter(p => p.id !== projectId)
+    }));
+  },
+
+  // --- Task Details, Comments & Attachments ---
+  fetchTaskById: async (taskId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.get(`${API_URL}/tasks/detail/${taskId}`, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  addTaskComment: async (taskId, content) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(`${API_URL}/tasks/${taskId}/comments`, { content }, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  deleteTaskComment: async (commentId) => {
+    const { accessToken } = useAuthStore.getState();
+    await axios.delete(`${API_URL}/tasks/comments/${commentId}`, {
+      headers: { Authorization: accessToken }
+    });
+  },
+
+  uploadTaskAttachment: async (taskId, file) => {
+    const { accessToken } = useAuthStore.getState();
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await axios.post(`${API_URL}/tasks/${taskId}/attachments`, formData, {
+      headers: {
+        Authorization: accessToken,
+        'Content-Type': 'multipart/form-data',
+      }
+    });
+    return response.data.data;
+  },
+
+  deleteTaskAttachment: async (attachmentId) => {
+    const { accessToken } = useAuthStore.getState();
+    await axios.delete(`${API_URL}/tasks/attachments/${attachmentId}`, {
+      headers: { Authorization: accessToken }
+    });
+  },
+
+  // --- Activity Logs ---
+  fetchActivities: async (workspaceId, filters = {}) => {
+    const { accessToken } = useAuthStore.getState();
+    try {
+      const response = await axios.get(`${API_URL}/activities/workspace/${workspaceId}`, {
+        headers: { Authorization: accessToken },
+        params: filters,
+      });
+      set({ activities: response.data.data || [] });
+      return response.data.data || [];
+    } catch (error) {
+      console.error('Failed to fetch activities:', error);
+      return [];
+    }
+  },
 
   /**
    * Fetches all announcements for a specific workspace
@@ -558,13 +820,14 @@ const useWorkspaceStore = create((set, get) => ({
 
     const permissions = {
       ADMIN: [
+        'CREATE_PROJECT', 'UPDATE_PROJECT', 'DELETE_PROJECT',
         'CREATE_GOAL', 'UPDATE_GOAL', 'DELETE_GOAL',
         'CREATE_TASK', 'UPDATE_TASK', 'DELETE_TASK',
         'CREATE_ANNOUNCEMENT', 'DELETE_ANNOUNCEMENT',
         'INVITE_MEMBER', 'MANAGE_MEMBERS', 'UPDATE_WORKSPACE_SETTINGS'
       ],
       MEMBER: [
-        'CREATE_TASK', 'UPDATE_TASK', // Members can only manage tasks
+        'CREATE_TASK', 'UPDATE_TASK',
       ]
     };
 

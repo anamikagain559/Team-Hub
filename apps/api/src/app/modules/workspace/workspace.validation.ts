@@ -3,8 +3,10 @@ import { z } from 'zod';
 const create = z.object({
   body: z.object({
     name: z.string().min(2),
+    slug: z.string().optional(),
     description: z.string().optional(),
     accentColor: z.string().optional(),
+    organizationId: z.string().optional(),
   }),
 });
 

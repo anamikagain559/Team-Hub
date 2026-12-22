@@ -3,50 +3,75 @@ import prisma from '../shared/prisma';
 import { NotificationService } from '../modules/notification/notification.service';
 
 const sendEmail = async (to: string, subject: string, html: string) => {
-  console.log(`[EmailService] Email notification is currently disabled. Would have sent to: ${to}`);
-  return; // Temporarily disabled
+  const fromAddress = process.env.EMAIL_FROM || process.env.EMAIL_USER || 'TeamHub <onboarding@resend.dev>';
+
+  // 1. Prefer Resend HTTP API if RESEND_API_KEY is configured (100% reliable on Vercel serverless)
+  if (process.env.RESEND_API_KEY) {
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [to],
+          subject,
+          html,
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text();
+        throw new Error(`Resend API error (${response.status}): ${errBody}`);
+      }
+      console.log(`[EmailService] Sent via Resend to ${to}`);
+      return;
+    } catch (resendErr) {
+      console.error('[EmailService] Resend failed, checking SMTP fallback:', resendErr);
+    }
+  }
+
+  // 2. Fallback to Nodemailer SMTP (Gmail / Mailtrap / custom SMTP)
+  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    console.warn(`[EmailService] No EMAIL_USER/EMAIL_PASS or RESEND_API_KEY set. Skipping email to: ${to}`);
+    return;
+  }
+
   const isGmail = process.env.EMAIL_USER?.includes('@gmail.com') || process.env.EMAIL_HOST?.includes('gmail');
 
-  let config: any;
-
-  if (isGmail) {
-    config = {
-      host: 'smtp.gmail.com',
-      port: 465,
-      secure: true, // true for 465
-      family: 4,
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-      tls: {
-        rejectUnauthorized: false
-      },
-      connectionTimeout: 20000,
-      logger: true,
-      debug: true
-    };
-  } else {
-    config = {
-      host: process.env.EMAIL_HOST || 'smtp.gmail.com',
-      port: 587,
-      secure: false,
-      family: 4,
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-      tls: {
-        rejectUnauthorized: false
+  const config: any = isGmail
+    ? {
+        host: 'smtp.gmail.com',
+        port: 465,
+        secure: true,
+        family: 4,
+        auth: {
+          user: process.env.EMAIL_USER,
+          pass: process.env.EMAIL_PASS,
+        },
+        tls: { rejectUnauthorized: false },
+        connectionTimeout: 15000,
       }
-    };
-  }
+    : {
+        host: process.env.EMAIL_HOST || 'sandbox.smtp.mailtrap.io',
+        port: Number(process.env.EMAIL_PORT) || 587,
+        secure: Number(process.env.EMAIL_PORT) === 465,
+        family: 4,
+        auth: {
+          user: process.env.EMAIL_USER,
+          pass: process.env.EMAIL_PASS,
+        },
+        tls: { rejectUnauthorized: false },
+        connectionTimeout: 15000,
+      };
 
   const transporter = nodemailer.createTransport(config);
 
-  console.log(`[EmailService] Sending email to: ${to} | Subject: ${subject}`);
+  console.log(`[EmailService] Sending email via SMTP to: ${to} | Subject: ${subject}`);
   await transporter.sendMail({
-    from: process.env.EMAIL_FROM,
+    from: fromAddress,
     to,
     subject,
     html,
@@ -97,7 +122,11 @@ const handleMentions = async (content: string, workspaceId: string, authorName: 
   }
 };
 
-const getInvitationTemplate = (workspaceName: string, inviterName: string) => `
+const getInvitationTemplate = (
+  workspaceName: string,
+  inviterName: string,
+  inviteLink?: string
+) => `
   <div style="font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; color: #1a1a1a; padding: 0; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden; shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
     <div style="background-color: #0f172a; padding: 32px; text-align: center;">
       <div style="display: inline-block; width: 48px; height: 48px; background-color: #3b82f6; color: #ffffff; border-radius: 12px; line-height: 48px; font-weight: 900; font-size: 24px;">H</div>
@@ -114,7 +143,7 @@ const getInvitationTemplate = (workspaceName: string, inviterName: string) => `
         <p style="margin: 4px 0 0; font-size: 18px; color: #111827; font-weight: 700;">${workspaceName}</p>
       </div>
       <div style="text-align: center;">
-        <a href="${process.env.CLIENT_URL}/workspaces" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 16px 32px; border-radius: 12px; text-decoration: none; font-weight: 700; font-size: 16px; transition: background-color 0.2s;">
+        <a href="${inviteLink || `${process.env.CLIENT_URL || 'http://localhost:3000'}/workspaces`}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 16px 32px; border-radius: 12px; text-decoration: none; font-weight: 700; font-size: 16px; transition: background-color 0.2s;">
           Accept Invitation
         </a>
       </div>

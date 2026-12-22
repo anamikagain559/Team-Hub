@@ -17,7 +17,8 @@ const createWorkspace = catchAsync(async (req: Request, res: Response) => {
 
 const getMyWorkspaces = catchAsync(async (req: Request, res: Response) => {
   const userId = req.user?.userId;
-  const result = await WorkspaceService.getMyWorkspaces(userId as string);
+  const organizationId = req.query.organizationId as string | undefined;
+  const result = await WorkspaceService.getMyWorkspaces(userId as string, organizationId);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

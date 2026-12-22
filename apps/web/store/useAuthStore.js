@@ -3,6 +3,7 @@ import axios from 'axios';
 import Cookies from 'js-cookie';
 
 import { getApiUrl } from '../lib/urlHelper';
+import { getHumanReadableError } from '../lib/errorHelper';
 const API_URL = getApiUrl();
 
 const useAuthStore = create((set, get) => ({
@@ -30,7 +31,8 @@ const useAuthStore = create((set, get) => ({
       
       return response.data;
     } catch (error) {
-      set({ error: error.response?.data?.message || 'Login failed', isLoading: false });
+      const friendly = getHumanReadableError(error);
+      set({ error: friendly.message, isLoading: false });
       throw error;
     }
   },

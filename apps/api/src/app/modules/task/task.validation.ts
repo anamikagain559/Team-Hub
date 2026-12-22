@@ -5,11 +5,12 @@ const create = z.object({
     title: z.string().min(2),
     description: z.string().optional(),
     assigneeId: z.string().uuid(),
-    goalId: z.string().uuid().optional(),
+    goalId: z.string().uuid().optional().nullable(),
+    projectId: z.string().uuid().optional().nullable(),
     workspaceId: z.string().uuid(),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
     status: z.string().optional(),
-    dueDate: z.string().optional(),
+    dueDate: z.string().optional().nullable(),
   }),
 });
 
@@ -19,7 +20,14 @@ const updateStatus = z.object({
   }),
 });
 
+const createComment = z.object({
+  body: z.object({
+    content: z.string().min(1, 'Comment cannot be empty'),
+  }),
+});
+
 export const TaskValidation = {
   create,
   updateStatus,
+  createComment,
 };

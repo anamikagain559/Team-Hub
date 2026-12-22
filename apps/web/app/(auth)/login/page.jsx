@@ -1,10 +1,10 @@
 "use client";
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Mail, Lock, ArrowRight } from 'lucide-react';
 import useAuthStore from '../../../store/useAuthStore';
 
@@ -13,9 +13,11 @@ const loginSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
-export default function LoginPage() {
+function LoginForm() {
   const { login, isLoading, error } = useAuthStore();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectUrl = searchParams.get('redirect');
   const { register, handleSubmit, formState: { errors } } = useForm({
     resolver: zodResolver(loginSchema),
     defaultValues: {
@@ -27,7 +29,16 @@ export default function LoginPage() {
   const onSubmit = async (data) => {
     try {
       await login(data.email, data.password);
-      router.push('/workspaces');
+      if (redirectUrl) {
+        router.push(redirectUrl);
+        return;
+      }
+      const loggedInUser = useAuthStore.getState().user;
+      if (loggedInUser?.role === 'ADMIN') {
+        router.push('/admin');
+      } else {
+        router.push('/workspaces');
+      }
     } catch (err) {
       console.error(err);
     }
@@ -112,5 +123,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a]">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

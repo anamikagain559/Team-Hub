@@ -29,14 +29,29 @@ export default function InviteMemberModal({ isOpen, onClose, workspaceId, onInvi
     setIsSubmitting(true);
     setError(null);
     try {
-      await inviteMember(workspaceId, data);
-      Swal.fire({
-        title: 'Invited!',
-        text: 'The member has been successfully invited.',
-        icon: 'success',
-        confirmButtonColor: '#3b82f6',
-      });
-      onInviteSuccess();
+      const res = await inviteMember(workspaceId, data);
+      if (res?.pendingRegistration && res?.inviteLink) {
+        Swal.fire({
+          title: 'Invitation Email Sent!',
+          html: `<p style="font-size:13px;color:#94a3b8;margin-bottom:10px;">An invitation link was sent to <b>${data.email}</b>. You can also share this link directly:</p><input id="invite-link-copy" value="${res.inviteLink}" readonly style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:12px;" />`,
+          icon: 'success',
+          confirmButtonText: 'Copy Link & Close',
+          confirmButtonColor: '#3b82f6',
+          preConfirm: () => {
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(res.inviteLink);
+            }
+          },
+        });
+      } else {
+        Swal.fire({
+          title: 'Invited!',
+          text: 'The member has been added & notified by email.',
+          icon: 'success',
+          confirmButtonColor: '#3b82f6',
+        });
+      }
+      onInviteSuccess?.();
       reset();
       onClose();
     } catch (err) {

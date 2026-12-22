@@ -1,29 +1,85 @@
-import { User } from '@prisma/client';
+import { OrgRole, SubscriptionPlan, User, WorkspaceRole } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import httpStatus from 'http-status';
 import config from '../../../config';
-import catchAsync from '../../shared/catchAsync';
-import sendResponse from '../../shared/sendResponse';
 import { jwtHelpers } from '../../helper/jwtHelpers';
 import prisma from '../../shared/prisma';
 import { Secret } from 'jsonwebtoken';
+import { InvitationService } from '../invitation/invitation.service';
 
-const registerUser = async (data: any): Promise<Partial<User>> => {
-  const hashedPassword = await bcrypt.hash(data.password, 10);
-  const result = await prisma.user.create({
+const syncPendingInvitations = async (userId: string, email: string) => {
+  try {
+    const pendingInvites = await prisma.invitation.findMany({
+      where: {
+        email: email.toLowerCase().trim(),
+        status: 'PENDING',
+        expiresAt: { gt: new Date() },
+      },
+    });
+    for (const inv of pendingInvites) {
+      await InvitationService.acceptInvitation(inv.token, userId).catch(() => {});
+    }
+  } catch (err) {
+    console.error('[AuthService] Failed to sync pending invitations:', err);
+  }
+};
+
+const slugify = (text: string) =>
+  text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+const registerUser = async (data: any): Promise<any> => {
+  const { organizationName, plan, ...userData } = data;
+  const hashedPassword = await bcrypt.hash(userData.password, 10);
+
+  const user = await prisma.user.create({
     data: {
-      ...data,
+      ...userData,
+      email: userData.email.toLowerCase().trim(),
       password: hashedPassword,
     },
   });
-  const { password, ...userWithoutPassword } = result;
-  return userWithoutPassword;
+
+  // Auto-join any pending Organization/Workspace invitations for this email
+  await syncPendingInvitations(user.id, user.email);
+
+  let organization = null;
+
+  if (organizationName && organizationName.trim().length >= 2) {
+    const cleanOrgName = organizationName.trim();
+    const baseSlug = slugify(cleanOrgName) || 'org';
+    const existing = await prisma.organization.findUnique({ where: { slug: baseSlug } });
+    const slug = existing ? `${baseSlug}-${Math.floor(1000 + Math.random() * 9000)}` : baseSlug;
+    const selectedPlan =
+      plan && ['FREE', 'PRO', 'ENTERPRISE'].includes(plan)
+        ? (plan as SubscriptionPlan)
+        : SubscriptionPlan.FREE;
+
+    organization = await prisma.organization.create({
+      data: {
+        name: cleanOrgName,
+        slug,
+        plan: selectedPlan,
+        members: {
+          create: [{ userId: user.id, role: OrgRole.OWNER }],
+        },
+      },
+    });
+  }
+
+  const { password, ...userWithoutPassword } = user;
+  return {
+    ...userWithoutPassword,
+    organization,
+  };
 };
 
 const loginUser = async (payload: any) => {
   const { email, password } = payload;
   const isUserExist = await prisma.user.findUnique({
-    where: { email },
+    where: { email: email.toLowerCase().trim() },
   });
 
   if (!isUserExist) {
@@ -34,6 +90,9 @@ const loginUser = async (payload: any) => {
   if (!isPasswordMatched) {
     throw new Error('Password does not match');
   }
+
+  // Ensure any pending invitations sent to this email are activated on login
+  await syncPendingInvitations(isUserExist.id, isUserExist.email);
 
   const { id, role } = isUserExist;
   const accessToken = jwtHelpers.generateToken(

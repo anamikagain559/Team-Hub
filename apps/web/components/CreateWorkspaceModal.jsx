@@ -19,7 +19,7 @@ const COLORS = [
 ];
 
 export default function CreateWorkspaceModal({ isOpen, onClose }) {
-  const { createWorkspace, setCurrentWorkspace } = useWorkspaceStore();
+  const { createWorkspace, setCurrentWorkspace, currentOrganization } = useWorkspaceStore();
   const [selectedColor, setSelectedColor] = useState(COLORS[0]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
@@ -33,7 +33,11 @@ export default function CreateWorkspaceModal({ isOpen, onClose }) {
   const onSubmit = async (data) => {
     setIsSubmitting(true);
     try {
-      const workspace = await createWorkspace({ ...data, accentColor: selectedColor });
+      const workspace = await createWorkspace({
+        ...data,
+        accentColor: selectedColor,
+        ...(currentOrganization?.id ? { organizationId: currentOrganization.id } : {}),
+      });
       setCurrentWorkspace(workspace);
       Swal.fire({
         title: 'Deployment Successful',

@@ -12,7 +12,7 @@ const router = express.Router();
 
 router.post(
   '/',
-  auth(UserRole.ADMIN),
+  auth(),
   validateRequest(WorkspaceValidation.create),
   WorkspaceController.createWorkspace
 );

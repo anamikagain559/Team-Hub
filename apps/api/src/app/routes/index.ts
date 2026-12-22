@@ -1,12 +1,16 @@
 import express from 'express';
 import { AuthRoutes } from '../modules/auth/auth.route';
+import { OrganizationRoutes } from '../modules/organization/organization.route';
 import { WorkspaceRoutes } from '../modules/workspace/workspace.route';
+import { ProjectRoutes } from '../modules/project/project.route';
 import { GoalRoutes } from '../modules/goal/goal.route';
 import { AnnouncementRoutes } from '../modules/announcement/announcement.route';
 import { TaskRoutes } from '../modules/task/task.route';
 import { UserRoutes } from '../modules/user/user.route';
 import { NotificationRoutes } from '../modules/notification/notification.route';
 import { AnalyticsRoutes } from '../modules/analytics/analytics.route';
+import { ActivityRoutes } from '../modules/activity/activity.route';
+import { InvitationRoutes } from '../modules/invitation/invitation.route';
 
 const router = express.Router();
 
@@ -16,8 +20,16 @@ const moduleRoutes = [
     route: AuthRoutes,
   },
   {
+    path: '/organizations',
+    route: OrganizationRoutes,
+  },
+  {
     path: '/workspaces',
     route: WorkspaceRoutes,
+  },
+  {
+    path: '/projects',
+    route: ProjectRoutes,
   },
   {
     path: '/goals',
@@ -42,6 +54,14 @@ const moduleRoutes = [
   {
     path: '/analytics',
     route: AnalyticsRoutes,
+  },
+  {
+    path: '/activities',
+    route: ActivityRoutes,
+  },
+  {
+    path: '/invitations',
+    route: InvitationRoutes,
   },
 ];
 

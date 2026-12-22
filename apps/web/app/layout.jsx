@@ -4,6 +4,7 @@ import "./globals.css";
 import { ThemeProvider } from "../components/ThemeProvider";
 
 import { SocketProvider } from "../context/SocketContext";
+import GlobalErrorHandler from "../components/GlobalErrorHandler";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }) {
           enableSystem
           disableTransitionOnChange
         >
+          <GlobalErrorHandler />
           <SocketProvider>
             {children}
           </SocketProvider>

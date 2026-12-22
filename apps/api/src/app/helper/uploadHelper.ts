@@ -1,11 +1,7 @@
 import { v2 as cloudinary } from 'cloudinary';
 import multer from 'multer';
-import * as fs from 'fs';
 import config from '../../config';
 import { ICloudinaryResponse, IUploadFile } from '../types/file';
-
-
-import path from 'path';
 
 cloudinary.config({
   cloud_name: config.cloudinary.cloud_name,
@@ -13,38 +9,31 @@ cloudinary.config({
   api_secret: config.cloudinary.api_secret,
 });
 
-const uploadDir = '/tmp/uploads';
-
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    cb(null, file.originalname);
-  },
+// Keep uploads in memory: no temp files on disk (works on Windows, Vercel & serverless)
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB max
 });
-
-const upload = multer({ storage: storage });
 
 const uploadToCloudinary = async (
   file: IUploadFile
 ): Promise<ICloudinaryResponse | undefined> => {
+  if (!file?.buffer) {
+    throw new Error('No file data received for upload');
+  }
+
   return new Promise((resolve, reject) => {
-    cloudinary.uploader.upload(
-      file.path,
-      (error: Error, result: ICloudinaryResponse) => {
-        fs.unlinkSync(file.path);
+    const stream = cloudinary.uploader.upload_stream(
+      { resource_type: 'auto', folder: 'teamhub-attachments' },
+      (error: any, result: any) => {
         if (error) {
           reject(error);
         } else {
-          resolve(result);
+          resolve(result as ICloudinaryResponse);
         }
       }
     );
+    stream.end(file.buffer);
   });
 };
 

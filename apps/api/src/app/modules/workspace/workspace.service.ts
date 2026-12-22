@@ -1,36 +1,45 @@
 import { Workspace, WorkspaceRole } from '@prisma/client';
 import prisma from '../../shared/prisma';
 import { EmailHelper } from '../../helper/emailHelper';
+import { InvitationService } from '../invitation/invitation.service';
+import { NotificationService } from '../notification/notification.service';
 
 const createWorkspace = async (userId: string, data: any): Promise<Workspace> => {
-  const result = await prisma.$transaction(async (tx: any) => {
-    const workspace = await tx.workspace.create({
-      data,
-    });
-
-    await tx.workspaceMember.create({
-      data: {
-        userId,
-        workspaceId: workspace.id,
-        role: WorkspaceRole.ADMIN,
+  const workspace = await prisma.workspace.create({
+    data: {
+      ...data,
+      members: {
+        create: [
+          {
+            userId,
+            role: WorkspaceRole.ADMIN,
+          },
+        ],
       },
-    });
-
-    return {
-      ...workspace,
-      currentUserRole: WorkspaceRole.ADMIN,
-    };
+    },
   });
 
-  return result;
+  return {
+    ...workspace,
+    currentUserRole: WorkspaceRole.ADMIN,
+  } as any;
 };
 
-const getMyWorkspaces = async (userId: string) => {
+const getMyWorkspaces = async (userId: string, organizationId?: string) => {
   const result = await prisma.workspaceMember.findMany({
-    where: { userId },
+    where: {
+      userId,
+      ...(organizationId ? { workspace: { organizationId } } : {}),
+    },
     include: {
       workspace: {
         include: {
+          organization: {
+            select: { id: true, name: true, slug: true, plan: true },
+          },
+          _count: {
+            select: { projects: true, actionItems: true },
+          },
           members: {
             include: {
               user: {
@@ -53,22 +62,36 @@ const getMyWorkspaces = async (userId: string) => {
 };
 
 const inviteMember = async (workspaceId: string, email: string, role: WorkspaceRole = WorkspaceRole.MEMBER, inviterId?: string) => {
+  const normalizedEmail = email.toLowerCase().trim();
   const user = await prisma.user.findUnique({
-    where: { email },
+    where: { email: normalizedEmail },
   });
-
-  if (!user) {
-    throw new Error('User not found with this email');
-  }
 
   // Fetch workspace and inviter details for email
   const workspace = await prisma.workspace.findUnique({
     where: { id: workspaceId }
   });
 
+  if (!workspace) {
+    throw new Error('Workspace not found');
+  }
+
   const inviter = inviterId ? await prisma.user.findUnique({
     where: { id: inviterId }
   }) : null;
+
+  // If user does NOT exist yet, create a token-based invitation link & send email
+  if (!user) {
+    return await InvitationService.createOrSendInvitation({
+      email: normalizedEmail,
+      workspaceId,
+      organizationId: workspace.organizationId || undefined,
+      role,
+      invitedById: inviterId || '',
+      targetName: workspace.name,
+      inviterName: inviter?.name || 'A TeamHub Admin',
+    });
+  }
 
   const isAlreadyMember = await prisma.workspaceMember.findUnique({
     where: {
@@ -91,22 +114,44 @@ const inviteMember = async (workspaceId: string, email: string, role: WorkspaceR
     },
   });
 
+  // Ensure user is also added to parent organization if applicable
+  if (workspace.organizationId) {
+    await prisma.organizationMember.upsert({
+      where: {
+        userId_organizationId: {
+          userId: user.id,
+          organizationId: workspace.organizationId,
+        },
+      },
+      update: {},
+      create: {
+        userId: user.id,
+        organizationId: workspace.organizationId,
+        role: 'MEMBER',
+      },
+    });
+  }
+
+  // Real-time in-app notification + Socket.io
+  await NotificationService.createNotification({
+    userId: user.id,
+    type: 'INVITATION',
+    content: `${inviter?.name || 'An Admin'} invited you to join "${workspace.name}"`,
+  }).catch((e) => console.error('Failed to create invite notification:', e));
+
   // Send Email Notification
-  if (workspace) {
-    try {
-      const emailTemplate = EmailHelper.getInvitationTemplate(
-        workspace.name,
-        inviter?.name || 'Someone'
-      );
-      await EmailHelper.sendEmail(
-        email,
-        `You've been invited to ${workspace.name} on TeamHub`,
-        emailTemplate
-      );
-    } catch (error) {
-      console.error('Failed to send invitation email:', error);
-      // We don't throw here to ensure the invitation still works even if email fails
-    }
+  try {
+    const emailTemplate = EmailHelper.getInvitationTemplate(
+      workspace.name,
+      inviter?.name || 'Someone'
+    );
+    await EmailHelper.sendEmail(
+      normalizedEmail,
+      `You've been invited to ${workspace.name} on TeamHub`,
+      emailTemplate
+    );
+  } catch (error) {
+    console.error('Failed to send invitation email:', error);
   }
 
   return result;
