@@ -17,7 +17,8 @@ const getMyNotifications = catchAsync(async (req: Request, res: Response) => {
 
 const markAsRead = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const result = await NotificationService.markAsRead(id as string);
+  const userId = req.user?.userId;
+  const result = await NotificationService.markAsRead(id as string, userId as string);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

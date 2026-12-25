@@ -1,26 +1,19 @@
-import { Announcement } from '@prisma/client';
+import { Announcement, WorkspaceRole } from '@prisma/client';
 import prisma from '../../shared/prisma';
 import { AppError } from '../../shared/AppError';
+import { assertWorkspaceMember } from '../../shared/authorization';
 import { EmailHelper } from '../../helper/emailHelper';
 import { SocketHelper } from '../../helper/socketHelper';
 
 const createAnnouncement = async (userId: string, data: any): Promise<Announcement> => {
-  const member = await prisma.workspaceMember.findUnique({
-    where: {
-      userId_workspaceId: {
-        userId,
-        workspaceId: data.workspaceId,
-      },
-    },
-  });
-
-  if (!member) {
-    throw AppError.forbidden('You must be a member of this workspace to publish announcements');
-  }
+  await assertWorkspaceMember(userId, data.workspaceId, [WorkspaceRole.ADMIN]);
 
   const result = await prisma.announcement.create({
     data: {
-      ...data,
+      title: data.title,
+      content: data.content,
+      workspaceId: data.workspaceId,
+      ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
       authorId: userId,
     },
     include: {
@@ -44,7 +37,9 @@ const createAnnouncement = async (userId: string, data: any): Promise<Announceme
   return result;
 };
 
-const getWorkspaceAnnouncements = async (workspaceId: string) => {
+const getWorkspaceAnnouncements = async (workspaceId: string, userId: string) => {
+  await assertWorkspaceMember(userId, workspaceId);
+
   const result = await prisma.announcement.findMany({
     where: { workspaceId },
     include: {
@@ -70,6 +65,15 @@ const getWorkspaceAnnouncements = async (workspaceId: string) => {
 };
 
 const addReaction = async (userId: string, announcementId: string, emoji: string) => {
+  const announcement = await prisma.announcement.findUnique({
+    where: { id: announcementId },
+    select: { workspaceId: true },
+  });
+  if (!announcement) {
+    throw AppError.notFound('Announcement not found');
+  }
+  await assertWorkspaceMember(userId, announcement.workspaceId);
+
   // Check if reaction already exists
   const existingReaction = await prisma.reaction.findFirst({
     where: {
@@ -118,8 +122,13 @@ const addReaction = async (userId: string, announcementId: string, emoji: string
 };
 
 const addComment = async (userId: string, announcementId: string, content: string) => {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
   const announcement = await prisma.announcement.findUnique({ where: { id: announcementId } });
+  if (!announcement) {
+    throw AppError.notFound('Announcement not found');
+  }
+  await assertWorkspaceMember(userId, announcement.workspaceId);
+
+  const user = await prisma.user.findUnique({ where: { id: userId } });
 
   const result = await prisma.comment.create({
     data: {

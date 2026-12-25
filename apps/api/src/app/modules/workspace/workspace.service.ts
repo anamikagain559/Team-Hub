@@ -1,4 +1,4 @@
-import { Workspace, WorkspaceRole } from '@prisma/client';
+import { OrgRole, Workspace, WorkspaceRole } from '@prisma/client';
 import prisma from '../../shared/prisma';
 import { AppError } from '../../shared/AppError';
 import { EmailHelper } from '../../helper/emailHelper';
@@ -6,9 +6,31 @@ import { InvitationService } from '../invitation/invitation.service';
 import { NotificationService } from '../notification/notification.service';
 
 const createWorkspace = async (userId: string, data: any): Promise<Workspace> => {
+  // Attaching a workspace to an organization requires org admin/owner access
+  if (data.organizationId) {
+    const orgMembership = await prisma.organizationMember.findUnique({
+      where: {
+        userId_organizationId: {
+          userId,
+          organizationId: data.organizationId,
+        },
+      },
+    });
+    if (
+      !orgMembership ||
+      (orgMembership.role !== OrgRole.OWNER && orgMembership.role !== OrgRole.ADMIN)
+    ) {
+      throw AppError.forbidden('Only organization owners or admins can create workspaces');
+    }
+  }
+
   const workspace = await prisma.workspace.create({
     data: {
-      ...data,
+      name: data.name,
+      ...(data.slug !== undefined ? { slug: data.slug } : {}),
+      ...(data.description !== undefined ? { description: data.description } : {}),
+      ...(data.accentColor !== undefined ? { accentColor: data.accentColor } : {}),
+      ...(data.organizationId ? { organizationId: data.organizationId } : {}),
       members: {
         create: [
           {
@@ -180,21 +202,54 @@ export const WorkspaceService = {
   getMyWorkspaces,
   inviteMember,
   getWorkspaceMembers,
-  updateMemberRole: async (memberId: string, role: WorkspaceRole) => {
+  updateMemberRole: async (workspaceId: string, memberId: string, role: WorkspaceRole) => {
+    const target = await prisma.workspaceMember.findUnique({ where: { id: memberId } });
+    if (!target || target.workspaceId !== workspaceId) {
+      throw AppError.notFound('Workspace member not found');
+    }
+
+    if (target.role === WorkspaceRole.ADMIN && role !== WorkspaceRole.ADMIN) {
+      const adminCount = await prisma.workspaceMember.count({
+        where: { workspaceId, role: WorkspaceRole.ADMIN },
+      });
+      if (adminCount <= 1) {
+        throw AppError.badRequest('Cannot demote the last workspace admin');
+      }
+    }
+
     return await prisma.workspaceMember.update({
       where: { id: memberId },
       data: { role },
     });
   },
-  removeMember: async (memberId: string) => {
+  removeMember: async (workspaceId: string, memberId: string) => {
+    const target = await prisma.workspaceMember.findUnique({ where: { id: memberId } });
+    if (!target || target.workspaceId !== workspaceId) {
+      throw AppError.notFound('Workspace member not found');
+    }
+
+    if (target.role === WorkspaceRole.ADMIN) {
+      const adminCount = await prisma.workspaceMember.count({
+        where: { workspaceId, role: WorkspaceRole.ADMIN },
+      });
+      if (adminCount <= 1) {
+        throw AppError.badRequest('Cannot remove the last workspace admin');
+      }
+    }
+
     return await prisma.workspaceMember.delete({
       where: { id: memberId },
     });
   },
   updateWorkspace: async (id: string, userId: string, data: any) => {
+    const updateData: any = {};
+    for (const field of ['name', 'slug', 'description', 'accentColor']) {
+      if (data[field] !== undefined) updateData[field] = data[field];
+    }
+
     const workspace = await prisma.workspace.update({
       where: { id },
-      data,
+      data: updateData,
       include: {
         members: {
           include: {

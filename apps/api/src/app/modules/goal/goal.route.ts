@@ -12,17 +12,16 @@ const router = express.Router();
 router.post(
   '/',
   auth(),
-  workspaceAuth(WorkspaceRole.ADMIN),
   validateRequest(GoalValidation.create),
+  workspaceAuth(WorkspaceRole.ADMIN),
   GoalController.createGoal
 );
 
-router.get('/:workspaceId', auth(), GoalController.getWorkspaceGoals);
+router.get('/:workspaceId', auth(), workspaceAuth(), GoalController.getWorkspaceGoals);
 
 router.patch(
   '/:goalId',
   auth(),
-  workspaceAuth(WorkspaceRole.ADMIN),
   validateRequest(GoalValidation.update),
   GoalController.updateGoal
 );
@@ -30,23 +29,18 @@ router.patch(
 router.patch(
   '/:goalId/status',
   auth(),
+  validateRequest(GoalValidation.updateStatus),
   GoalController.updateGoalStatus
 );
 
 router.post(
   '/:goalId/milestones',
   auth(),
-  workspaceAuth(WorkspaceRole.ADMIN, WorkspaceRole.MEMBER),
   validateRequest(GoalValidation.createMilestone),
   GoalController.addMilestone
 );
 
-router.delete(
-  '/:goalId',
-  auth(),
-  workspaceAuth(WorkspaceRole.ADMIN),
-  GoalController.deleteGoal
-);
+router.delete('/:goalId', auth(), GoalController.deleteGoal);
 
 router.patch(
   '/milestones/:milestoneId',

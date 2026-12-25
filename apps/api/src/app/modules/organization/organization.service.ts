@@ -114,9 +114,12 @@ const getOrganizationById = async (organizationId: string, userId: string) => {
   }
 
   const membership = org.members.find((m: any) => m.userId === userId);
+  if (!membership) {
+    throw AppError.forbidden('You are not a member of this organization');
+  }
   return {
     ...org,
-    currentUserRole: membership?.role || null,
+    currentUserRole: membership.role,
   };
 };
 
@@ -140,8 +143,13 @@ const inviteOrgMember = async (
   organizationId: string,
   email: string,
   role: OrgRole = OrgRole.MEMBER,
-  inviterId?: string
+  inviterId?: string,
+  actorRole?: string
 ) => {
+  if (role === OrgRole.OWNER && actorRole !== OrgRole.OWNER) {
+    throw AppError.forbidden('Forbidden: Only an Organization OWNER can assign OWNER roles');
+  }
+
   const normalizedEmail = email.toLowerCase().trim();
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
@@ -226,6 +234,15 @@ const updateOrgMemberRole = async (
     throw AppError.forbidden('Forbidden: Only an Organization OWNER can assign or modify OWNER roles');
   }
 
+  if (target.role === OrgRole.OWNER && role !== OrgRole.OWNER) {
+    const ownerCount = await prisma.organizationMember.count({
+      where: { organizationId, role: OrgRole.OWNER },
+    });
+    if (ownerCount <= 1) {
+      throw AppError.badRequest('Cannot demote the last organization owner');
+    }
+  }
+
   return await prisma.organizationMember.update({
     where: { id: memberId },
     data: { role },
@@ -242,6 +259,15 @@ const removeOrgMember = async (organizationId: string, memberId: string, actorRo
   }
   if (target.role === OrgRole.OWNER && actorRole !== OrgRole.OWNER) {
     throw AppError.forbidden('Forbidden: Only an Organization OWNER can remove an OWNER');
+  }
+
+  if (target.role === OrgRole.OWNER) {
+    const ownerCount = await prisma.organizationMember.count({
+      where: { organizationId, role: OrgRole.OWNER },
+    });
+    if (ownerCount <= 1) {
+      throw AppError.badRequest('Cannot remove the last organization owner');
+    }
   }
 
   return await prisma.organizationMember.delete({

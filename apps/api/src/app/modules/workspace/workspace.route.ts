@@ -19,7 +19,12 @@ router.post(
 
 router.get('/', auth(), WorkspaceController.getMyWorkspaces);
 
-router.get('/:workspaceId/members', auth(), WorkspaceController.getWorkspaceMembers);
+router.get(
+  '/:workspaceId/members',
+  auth(),
+  workspaceAuth(),
+  WorkspaceController.getWorkspaceMembers
+);
 
 router.post(
   '/:workspaceId/invite',

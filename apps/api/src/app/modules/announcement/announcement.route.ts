@@ -12,12 +12,17 @@ const router = express.Router();
 router.post(
   '/',
   auth(),
-  workspaceAuth(WorkspaceRole.ADMIN),
   validateRequest(AnnouncementValidation.create),
+  workspaceAuth(WorkspaceRole.ADMIN),
   AnnouncementController.createAnnouncement
 );
 
-router.get('/:workspaceId', auth(), AnnouncementController.getWorkspaceAnnouncements);
+router.get(
+  '/:workspaceId',
+  auth(),
+  workspaceAuth(),
+  AnnouncementController.getWorkspaceAnnouncements
+);
 
 router.post(
   '/:announcementId/reactions',

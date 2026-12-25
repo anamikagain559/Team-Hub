@@ -1,5 +1,7 @@
+import { WorkspaceRole } from '@prisma/client';
 import prisma from '../../shared/prisma';
 import { AppError } from '../../shared/AppError';
+import { assertUserIsWorkspaceMember, assertWorkspaceMember } from '../../shared/authorization';
 import { ActivityService } from '../activity/activity.service';
 import { SocketHelper } from '../../helper/socketHelper';
 
@@ -16,6 +18,8 @@ const generateProjectKey = (name: string) => {
 };
 
 const createProject = async (userId: string, data: any) => {
+  await assertWorkspaceMember(userId, data.workspaceId, [WorkspaceRole.ADMIN]);
+
   const key = (data.key || generateProjectKey(data.name)).toUpperCase();
   const workspace = await prisma.workspace.findUnique({
     where: { id: data.workspaceId },
@@ -26,6 +30,11 @@ const createProject = async (userId: string, data: any) => {
     throw AppError.notFound('Workspace not found');
   }
 
+  const leadId = data.leadId || userId;
+  if (leadId !== userId) {
+    await assertUserIsWorkspaceMember(leadId, data.workspaceId, 'Project lead must be a member of this workspace');
+  }
+
   const project = await prisma.project.create({
     data: {
       name: data.name,
@@ -33,7 +42,7 @@ const createProject = async (userId: string, data: any) => {
       description: data.description || null,
       color: data.color || '#6366f1',
       workspaceId: data.workspaceId,
-      leadId: data.leadId || userId,
+      leadId,
       deadline: data.deadline ? new Date(data.deadline) : null,
     },
     include: {
@@ -101,7 +110,7 @@ const getWorkspaceProjects = async (workspaceId: string) => {
   });
 };
 
-const getProjectById = async (projectId: string, userId?: string) => {
+const getProjectById = async (projectId: string, userId: string) => {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: {
@@ -132,13 +141,7 @@ const getProjectById = async (projectId: string, userId?: string) => {
     throw AppError.notFound('Project not found');
   }
 
-  // Enforce strict tenant/workspace access for members
-  if (userId) {
-    const isMember = project.workspace?.members?.some((m: any) => m.userId === userId);
-    if (!isMember) {
-      throw AppError.forbidden('Forbidden: You do not have access to this project');
-    }
-  }
+  await assertWorkspaceMember(userId, project.workspaceId);
 
   return project;
 };
@@ -149,11 +152,10 @@ const updateProject = async (projectId: string, userId: string, data: any) => {
     throw AppError.notFound('Project not found');
   }
 
-  const membership = await prisma.workspaceMember.findUnique({
-    where: { userId_workspaceId: { userId, workspaceId: existing.workspaceId } },
-  });
-  if (!membership || membership.role !== 'ADMIN') {
-    throw AppError.forbidden('Forbidden: Only Workspace Admins/Managers can update projects');
+  await assertWorkspaceMember(userId, existing.workspaceId, [WorkspaceRole.ADMIN]);
+
+  if (data.leadId) {
+    await assertUserIsWorkspaceMember(data.leadId, existing.workspaceId, 'Project lead must be a member of this workspace');
   }
 
   const updated = await prisma.project.update({
@@ -192,12 +194,7 @@ const deleteProject = async (projectId: string, userId: string) => {
     throw AppError.notFound('Project not found');
   }
 
-  const membership = await prisma.workspaceMember.findUnique({
-    where: { userId_workspaceId: { userId, workspaceId: existing.workspaceId } },
-  });
-  if (!membership || membership.role !== 'ADMIN') {
-    throw AppError.forbidden('Forbidden: Only Workspace Admins/Managers can delete projects');
-  }
+  await assertWorkspaceMember(userId, existing.workspaceId, [WorkspaceRole.ADMIN]);
 
   await prisma.project.delete({ where: { id: projectId } });
 

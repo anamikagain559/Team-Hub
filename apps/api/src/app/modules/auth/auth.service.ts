@@ -32,14 +32,14 @@ const slugify = (text: string) =>
     .replace(/^-+|-+$/g, '');
 
 const registerUser = async (data: any): Promise<any> => {
-  const { organizationName, plan, ...userData } = data;
-  const hashedPassword = await bcrypt.hash(userData.password, 10);
+  const { email, password: rawPassword, name, organizationName, plan } = data;
+  const hashedPassword = await bcrypt.hash(rawPassword, 10);
 
   const user = await prisma.user.create({
     data: {
-      ...userData,
-      email: userData.email.toLowerCase().trim(),
+      email: email.toLowerCase().trim(),
       password: hashedPassword,
+      name,
     },
   });
 

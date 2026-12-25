@@ -10,8 +10,8 @@ const router = express.Router();
 router.post(
   '/',
   auth(),
-  workspaceAuth('ADMIN'),
   validateRequest(ProjectValidation.create),
+  workspaceAuth('ADMIN'),
   ProjectController.createProject
 );
 
