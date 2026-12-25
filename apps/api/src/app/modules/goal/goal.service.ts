@@ -1,28 +1,33 @@
-import { Goal, GoalStatus } from '@prisma/client';
+import { Goal, GoalStatus, WorkspaceRole } from '@prisma/client';
 import prisma from '../../shared/prisma';
 import { AppError } from '../../shared/AppError';
+import { assertUserIsWorkspaceMember, assertWorkspaceMember } from '../../shared/authorization';
 import { SocketHelper } from '../../helper/socketHelper';
 
 const createGoal = async (userId: string, data: any): Promise<Goal> => {
-  const goalData = { ...data };
-  const ownerId = goalData.ownerId || userId;
-  delete goalData.ownerId; // Remove from spread to handle manually
+  await assertWorkspaceMember(userId, data.workspaceId, [WorkspaceRole.ADMIN]);
 
-  if (goalData.dueDate && goalData.dueDate !== '') {
-    const date = new Date(goalData.dueDate);
+  const ownerId = data.ownerId || userId;
+  if (ownerId !== userId) {
+    await assertUserIsWorkspaceMember(ownerId, data.workspaceId, 'Goal owner must be a member of this workspace');
+  }
+
+  let dueDate: Date | undefined;
+  if (data.dueDate && data.dueDate !== '') {
+    const date = new Date(data.dueDate);
     if (!isNaN(date.getTime())) {
-      goalData.dueDate = date;
-    } else {
-      delete goalData.dueDate;
+      dueDate = date;
     }
-  } else {
-    delete goalData.dueDate;
   }
 
   const result = await prisma.goal.create({
     data: {
-      ...goalData,
+      title: data.title,
+      description: data.description,
+      workspaceId: data.workspaceId,
       ownerId,
+      ...(data.status !== undefined ? { status: data.status } : {}),
+      ...(dueDate ? { dueDate } : {}),
     },
     include: {
       owner: {
@@ -47,7 +52,8 @@ const createGoal = async (userId: string, data: any): Promise<Goal> => {
   return result;
 };
 
-const getWorkspaceGoals = async (workspaceId: string) => {
+const getWorkspaceGoals = async (workspaceId: string, userId: string) => {
+  await assertWorkspaceMember(userId, workspaceId);
   const result = await prisma.goal.findMany({
     where: { workspaceId },
     include: {
@@ -71,29 +77,23 @@ const updateGoal = async (userId: string, goalId: string, data: any) => {
   });
 
   if (!goal) throw AppError.notFound('Goal not found');
-  const member = await prisma.workspaceMember.findUnique({
-    where: {
-      userId_workspaceId: {
-        userId,
-        workspaceId: goal.workspaceId,
-      },
-    },
-  });
+  const member = await assertWorkspaceMember(userId, goal.workspaceId);
 
-  if (goal.ownerId !== userId && member?.role !== 'ADMIN') {
+  if (goal.ownerId !== userId && member.role !== WorkspaceRole.ADMIN) {
     throw AppError.forbidden('You are not authorized to update this goal');
   }
 
-  const updateData = { ...data };
-  if (updateData.dueDate && updateData.dueDate !== '') {
-    const date = new Date(updateData.dueDate);
-    if (!isNaN(date.getTime())) {
-      updateData.dueDate = date;
+  const updateData: any = {};
+  if (data.title !== undefined) updateData.title = data.title;
+  if (data.description !== undefined) updateData.description = data.description;
+  if (data.status !== undefined) updateData.status = data.status;
+  if (data.dueDate !== undefined) {
+    if (data.dueDate && data.dueDate !== '') {
+      const date = new Date(data.dueDate);
+      updateData.dueDate = !isNaN(date.getTime()) ? date : null;
     } else {
-      delete updateData.dueDate;
+      updateData.dueDate = null;
     }
-  } else if (updateData.dueDate === '') {
-    updateData.dueDate = null;
   }
 
   const result = await prisma.goal.update({
@@ -117,16 +117,9 @@ const deleteGoal = async (userId: string, goalId: string) => {
   });
 
   if (!goal) throw AppError.notFound('Goal not found');
-  const member = await prisma.workspaceMember.findUnique({
-    where: {
-      userId_workspaceId: {
-        userId,
-        workspaceId: goal.workspaceId,
-      },
-    },
-  });
+  const member = await assertWorkspaceMember(userId, goal.workspaceId);
 
-  if (goal.ownerId !== userId && member?.role !== 'ADMIN') {
+  if (goal.ownerId !== userId && member.role !== WorkspaceRole.ADMIN) {
     throw AppError.forbidden('You are not authorized to delete this goal');
   }
 
@@ -146,16 +139,9 @@ const updateGoalStatus = async (userId: string, goalId: string, status: GoalStat
   });
 
   if (!goal) throw AppError.notFound('Goal not found');
-  const member = await prisma.workspaceMember.findUnique({
-    where: {
-      userId_workspaceId: {
-        userId,
-        workspaceId: goal.workspaceId,
-      },
-    },
-  });
+  const member = await assertWorkspaceMember(userId, goal.workspaceId);
 
-  if (goal.ownerId !== userId && member?.role !== 'ADMIN') {
+  if (goal.ownerId !== userId && member.role !== WorkspaceRole.ADMIN) {
     throw AppError.forbidden('You are not authorized to update this goal status');
   }
 
@@ -187,25 +173,12 @@ const addMilestone = async (userId: string, goalId: string, data: any) => {
   });
 
   if (!goal) throw AppError.notFound('Goal not found');
-  
-  // Check if user is a member of the workspace
-  const member = await prisma.workspaceMember.findUnique({
-    where: {
-      userId_workspaceId: {
-        userId,
-        workspaceId: goal.workspaceId,
-      },
-    },
-  });
-
-  if (!member) throw AppError.forbidden('You are not authorized to add milestones to this goal');
-
-  const milestoneData = { ...data };
-  delete milestoneData.workspaceId;
+  await assertWorkspaceMember(userId, goal.workspaceId);
 
   const result = await prisma.milestone.create({
     data: {
-      ...milestoneData,
+      title: data.title,
+      ...(data.progress !== undefined ? { progress: data.progress } : {}),
       goalId,
     },
   });
@@ -227,22 +200,15 @@ const updateMilestone = async (userId: string, milestoneId: string, data: any) =
   });
 
   if (!milestone) throw AppError.notFound('Milestone not found');
+  await assertWorkspaceMember(userId, milestone.goal.workspaceId);
 
-  // Check if user is a member of the workspace
-  const member = await prisma.workspaceMember.findUnique({
-    where: {
-      userId_workspaceId: {
-        userId,
-        workspaceId: milestone.goal.workspaceId,
-      },
-    },
-  });
-
-  if (!member) throw AppError.forbidden('You are not authorized to update this milestone');
+  const updateData: any = {};
+  if (data.title !== undefined) updateData.title = data.title;
+  if (data.progress !== undefined) updateData.progress = data.progress;
 
   const result = await prisma.milestone.update({
     where: { id: milestoneId },
-    data,
+    data: updateData,
   });
 
   // Smart Activity Logging: If the last activity was also a progress update 
@@ -284,18 +250,7 @@ const deleteMilestone = async (userId: string, milestoneId: string) => {
   });
 
   if (!milestone) throw AppError.notFound('Milestone not found');
-
-  // Check if user is a member of the workspace
-  const member = await prisma.workspaceMember.findUnique({
-    where: {
-      userId_workspaceId: {
-        userId,
-        workspaceId: milestone.goal.workspaceId,
-      },
-    },
-  });
-
-  if (!member) throw AppError.forbidden('You are not authorized to delete this milestone');
+  await assertWorkspaceMember(userId, milestone.goal.workspaceId);
 
   await prisma.activity.create({
     data: {
@@ -310,7 +265,15 @@ const deleteMilestone = async (userId: string, milestoneId: string) => {
   return result;
 };
 
-const getGoalActivity = async (goalId: string) => {
+const getGoalActivity = async (goalId: string, userId: string) => {
+  const goal = await prisma.goal.findUnique({
+    where: { id: goalId },
+    select: { workspaceId: true },
+  });
+  if (!goal) throw AppError.notFound('Goal not found');
+
+  await assertWorkspaceMember(userId, goal.workspaceId);
+
   const result = await prisma.activity.findMany({
     where: { goalId },
     orderBy: { createdAt: 'desc' },

@@ -1,20 +1,54 @@
-import { ActionItem } from '@prisma/client';
+import { ActionItem, WorkspaceRole } from '@prisma/client';
 import prisma from '../../shared/prisma';
 import { AppError } from '../../shared/AppError';
+import { assertUserIsWorkspaceMember, assertWorkspaceMember } from '../../shared/authorization';
 import { EmailHelper } from '../../helper/emailHelper';
 import { SocketHelper } from '../../helper/socketHelper';
 import { ActivityService } from '../activity/activity.service';
 import { FileUploadHelper } from '../../helper/uploadHelper';
 
-const createTask = async (data: any, assignerId?: string): Promise<ActionItem> => {
-  const assigner = assignerId
-    ? await prisma.user.findUnique({ where: { id: assignerId } })
-    : null;
+const createTask = async (data: any, assignerId: string): Promise<ActionItem> => {
+  await assertWorkspaceMember(assignerId, data.workspaceId);
+  await assertUserIsWorkspaceMember(
+    data.assigneeId,
+    data.workspaceId,
+    'Assignee must be a member of this workspace'
+  );
 
-  const payload = {
-    ...data,
+  if (data.projectId) {
+    const project = await prisma.project.findUnique({
+      where: { id: data.projectId },
+      select: { workspaceId: true },
+    });
+    if (!project || project.workspaceId !== data.workspaceId) {
+      throw AppError.badRequest('Project must belong to the same workspace');
+    }
+  }
+
+  if (data.goalId) {
+    const goal = await prisma.goal.findUnique({
+      where: { id: data.goalId },
+      select: { workspaceId: true },
+    });
+    if (!goal || goal.workspaceId !== data.workspaceId) {
+      throw AppError.badRequest('Goal must belong to the same workspace');
+    }
+  }
+
+  const assigner = await prisma.user.findUnique({ where: { id: assignerId } });
+
+  const payload: any = {
+    title: data.title,
+    description: data.description,
+    assigneeId: data.assigneeId,
+    workspaceId: data.workspaceId,
     dueDate: data.dueDate ? new Date(data.dueDate) : null,
   };
+  if (data.goalId !== undefined) payload.goalId = data.goalId || null;
+  if (data.projectId !== undefined) payload.projectId = data.projectId || null;
+  if (data.priority !== undefined) payload.priority = data.priority;
+  if (data.status !== undefined) payload.status = data.status;
+  if (data.position !== undefined) payload.position = data.position;
 
   const result = await prisma.actionItem.create({
     data: payload,
@@ -91,7 +125,7 @@ const getWorkspaceTasks = async (workspaceId: string, projectId?: string) => {
   return result;
 };
 
-const getTaskById = async (taskId: string, userId?: string) => {
+const getTaskById = async (taskId: string, userId: string) => {
   const task = await prisma.actionItem.findUnique({
     where: { id: taskId },
     include: {
@@ -124,19 +158,18 @@ const getTaskById = async (taskId: string, userId?: string) => {
     throw AppError.notFound('Task not found');
   }
 
-  if (userId) {
-    const membership = await prisma.workspaceMember.findUnique({
-      where: { userId_workspaceId: { userId, workspaceId: task.workspaceId } },
-    });
-    if (!membership) {
-      throw AppError.forbidden('Forbidden: You do not have access to this task');
-    }
-  }
+  await assertWorkspaceMember(userId, task.workspaceId);
 
   return task;
 };
 
-const updateTaskStatus = async (taskId: string, status: string, actorId?: string) => {
+const updateTaskStatus = async (taskId: string, status: string, actorId: string) => {
+  const existing = await prisma.actionItem.findUnique({ where: { id: taskId } });
+  if (!existing) {
+    throw AppError.notFound('Task not found');
+  }
+  await assertWorkspaceMember(actorId, existing.workspaceId);
+
   const result = await prisma.actionItem.update({
     where: { id: taskId },
     data: { status },
@@ -169,13 +202,50 @@ const updateTaskStatus = async (taskId: string, status: string, actorId?: string
   return result;
 };
 
-const updateTask = async (taskId: string, data: any, actorId?: string) => {
-  const payload = {
-    ...data,
-    ...(data.dueDate !== undefined
-      ? { dueDate: data.dueDate ? new Date(data.dueDate) : null }
-      : {}),
-  };
+const updateTask = async (taskId: string, data: any, actorId: string) => {
+  const existing = await prisma.actionItem.findUnique({ where: { id: taskId } });
+  if (!existing) {
+    throw AppError.notFound('Task not found');
+  }
+  await assertWorkspaceMember(actorId, existing.workspaceId);
+
+  if (data.assigneeId !== undefined) {
+    await assertUserIsWorkspaceMember(
+      data.assigneeId,
+      existing.workspaceId,
+      'Assignee must be a member of this workspace'
+    );
+  }
+
+  if (data.projectId) {
+    const project = await prisma.project.findUnique({
+      where: { id: data.projectId },
+      select: { workspaceId: true },
+    });
+    if (!project || project.workspaceId !== existing.workspaceId) {
+      throw AppError.badRequest('Project must belong to the same workspace');
+    }
+  }
+
+  if (data.goalId) {
+    const goal = await prisma.goal.findUnique({
+      where: { id: data.goalId },
+      select: { workspaceId: true },
+    });
+    if (!goal || goal.workspaceId !== existing.workspaceId) {
+      throw AppError.badRequest('Goal must belong to the same workspace');
+    }
+  }
+
+  const payload: any = {};
+  for (const field of ['title', 'description', 'assigneeId', 'priority', 'status', 'position']) {
+    if (data[field] !== undefined) payload[field] = data[field];
+  }
+  if (data.goalId !== undefined) payload.goalId = data.goalId || null;
+  if (data.projectId !== undefined) payload.projectId = data.projectId || null;
+  if (data.dueDate !== undefined) {
+    payload.dueDate = data.dueDate ? new Date(data.dueDate) : null;
+  }
 
   const result = await prisma.actionItem.update({
     where: { id: taskId },
@@ -205,20 +275,13 @@ const updateTask = async (taskId: string, data: any, actorId?: string) => {
   return result;
 };
 
-const deleteTask = async (taskId: string, actorId?: string) => {
+const deleteTask = async (taskId: string, actorId: string) => {
   const existing = await prisma.actionItem.findUnique({ where: { id: taskId } });
   if (!existing) {
     throw AppError.notFound('Task not found');
   }
 
-  if (actorId) {
-    const membership = await prisma.workspaceMember.findUnique({
-      where: { userId_workspaceId: { userId: actorId, workspaceId: existing.workspaceId } },
-    });
-    if (!membership || membership.role !== 'ADMIN') {
-      throw AppError.forbidden('Forbidden: Only Workspace Admins/Managers can delete tasks');
-    }
-  }
+  await assertWorkspaceMember(actorId, existing.workspaceId, [WorkspaceRole.ADMIN]);
 
   const result = await prisma.actionItem.delete({
     where: { id: taskId },
@@ -245,6 +308,7 @@ const addTaskComment = async (taskId: string, userId: string, content: string) =
   if (!task) {
     throw AppError.notFound('Task not found');
   }
+  await assertWorkspaceMember(userId, task.workspaceId);
 
   const comment = await prisma.taskComment.create({
     data: {
@@ -288,7 +352,16 @@ const addTaskComment = async (taskId: string, userId: string, content: string) =
   return comment;
 };
 
-const getTaskComments = async (taskId: string) => {
+const getTaskComments = async (taskId: string, userId: string) => {
+  const task = await prisma.actionItem.findUnique({
+    where: { id: taskId },
+    select: { workspaceId: true },
+  });
+  if (!task) {
+    throw AppError.notFound('Task not found');
+  }
+  await assertWorkspaceMember(userId, task.workspaceId);
+
   return await prisma.taskComment.findMany({
     where: { taskId },
     include: {
@@ -299,10 +372,14 @@ const getTaskComments = async (taskId: string) => {
 };
 
 const deleteTaskComment = async (commentId: string, userId: string) => {
-  const comment = await prisma.taskComment.findUnique({ where: { id: commentId } });
+  const comment = await prisma.taskComment.findUnique({
+    where: { id: commentId },
+    include: { task: { select: { workspaceId: true } } },
+  });
   if (!comment) {
     throw AppError.notFound('Comment not found');
   }
+  await assertWorkspaceMember(userId, comment.task.workspaceId);
   if (comment.userId !== userId) {
     throw AppError.forbidden('You can only delete your own comments');
   }
@@ -315,6 +392,7 @@ const addTaskAttachment = async (taskId: string, userId: string, file: any) => {
   if (!task) {
     throw AppError.notFound('Task not found');
   }
+  await assertWorkspaceMember(userId, task.workspaceId);
 
   if (!file) {
     throw AppError.badRequest('No file provided');
@@ -356,7 +434,20 @@ const addTaskAttachment = async (taskId: string, userId: string, file: any) => {
   return attachment;
 };
 
-const deleteTaskAttachment = async (attachmentId: string) => {
+const deleteTaskAttachment = async (attachmentId: string, userId: string) => {
+  const attachment = await prisma.taskAttachment.findUnique({
+    where: { id: attachmentId },
+    include: { task: { select: { workspaceId: true } } },
+  });
+  if (!attachment) {
+    throw AppError.notFound('Attachment not found');
+  }
+
+  const member = await assertWorkspaceMember(userId, attachment.task.workspaceId);
+  if (attachment.uploadedById !== userId && member.role !== WorkspaceRole.ADMIN) {
+    throw AppError.forbidden('You can only delete your own attachments');
+  }
+
   return await prisma.taskAttachment.delete({
     where: { id: attachmentId },
   });

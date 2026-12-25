@@ -99,7 +99,8 @@ const addTaskComment = catchAsync(async (req: Request, res: Response) => {
 
 const getTaskComments = catchAsync(async (req: Request, res: Response) => {
   const { taskId } = req.params;
-  const result = await TaskService.getTaskComments(taskId as string);
+  const userId = req.user?.userId;
+  const result = await TaskService.getTaskComments(taskId as string, userId as string);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -138,7 +139,8 @@ const addTaskAttachment = catchAsync(async (req: Request, res: Response) => {
 
 const deleteTaskAttachment = catchAsync(async (req: Request, res: Response) => {
   const { attachmentId } = req.params;
-  const result = await TaskService.deleteTaskAttachment(attachmentId as string);
+  const userId = req.user?.userId;
+  const result = await TaskService.deleteTaskAttachment(attachmentId as string, userId as string);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

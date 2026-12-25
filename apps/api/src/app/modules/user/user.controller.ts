@@ -33,7 +33,11 @@ const updateProfile = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getAllUsers = catchAsync(async (req: Request, res: Response) => {
-  const result = await UserService.getAllUsers();
+  const user = (req as any).user;
+  const result = await UserService.getAllUsers({
+    userId: user.userId,
+    role: user.role,
+  });
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

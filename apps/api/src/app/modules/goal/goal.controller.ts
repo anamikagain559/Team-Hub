@@ -18,7 +18,8 @@ const createGoal = catchAsync(async (req: Request, res: Response) => {
 
 const getWorkspaceGoals = catchAsync(async (req: Request, res: Response) => {
   const { workspaceId } = req.params;
-  const result = await GoalService.getWorkspaceGoals(workspaceId as string);
+  const userId = req.user?.userId;
+  const result = await GoalService.getWorkspaceGoals(workspaceId as string, userId as string);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -102,7 +103,8 @@ const deleteMilestone = catchAsync(async (req: Request, res: Response) => {
 
 const getGoalActivity = catchAsync(async (req: Request, res: Response) => {
   const { goalId } = req.params;
-  const result = await GoalService.getGoalActivity(goalId as string);
+  const userId = req.user?.userId;
+  const result = await GoalService.getGoalActivity(goalId as string, userId as string);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

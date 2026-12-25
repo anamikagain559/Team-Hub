@@ -14,6 +14,20 @@ const create = z.object({
   }),
 });
 
+const update = z.object({
+  body: z.object({
+    title: z.string().min(2).optional(),
+    description: z.string().optional().nullable(),
+    assigneeId: z.string().uuid().optional(),
+    goalId: z.string().uuid().optional().nullable(),
+    projectId: z.string().uuid().optional().nullable(),
+    priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
+    status: z.string().optional(),
+    dueDate: z.string().optional().nullable(),
+    position: z.number().int().optional(),
+  }),
+});
+
 const updateStatus = z.object({
   body: z.object({
     status: z.string(),
@@ -28,6 +42,7 @@ const createComment = z.object({
 
 export const TaskValidation = {
   create,
+  update,
   updateStatus,
   createComment,
 };

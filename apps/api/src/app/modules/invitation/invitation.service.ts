@@ -108,6 +108,18 @@ const acceptInvitation = async (token: string, userId: string) => {
     throw AppError.gone('This invitation link has expired.');
   }
 
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true },
+  });
+  if (!user) {
+    throw AppError.unauthorized('You are not authorized');
+  }
+  if (user.email.toLowerCase().trim() !== invitation.email.toLowerCase().trim()) {
+    throw AppError.forbidden('This invitation was sent to a different email address.');
+  }
+
+  const isWorkspaceInvitation = Boolean(invitation.workspaceId);
   let orgId = invitation.organizationId;
 
   // If workspace invite, also ensure user belongs to its parent organization if any
@@ -142,12 +154,15 @@ const acceptInvitation = async (token: string, userId: string) => {
     });
 
     if (!existingOrgMember) {
-      const orgRole =
-        invitation.role === 'OWNER'
-          ? OrgRole.OWNER
-          : invitation.role === 'ADMIN'
-          ? OrgRole.ADMIN
-          : OrgRole.MEMBER;
+      // Workspace invitations only convey a workspace role; they must never
+      // escalate the user's organization-wide role.
+      const orgRole = isWorkspaceInvitation
+        ? OrgRole.MEMBER
+        : invitation.role === 'OWNER'
+        ? OrgRole.OWNER
+        : invitation.role === 'ADMIN'
+        ? OrgRole.ADMIN
+        : OrgRole.MEMBER;
       await prisma.organizationMember.create({
         data: {
           userId,

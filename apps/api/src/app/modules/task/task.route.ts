@@ -12,6 +12,7 @@ router.post(
   '/',
   auth(),
   validateRequest(TaskValidation.create),
+  workspaceAuth(),
   TaskController.createTask
 );
 
@@ -39,7 +40,12 @@ router.delete('/attachments/:attachmentId', auth(), TaskController.deleteTaskAtt
 
 router.get('/:workspaceId', auth(), workspaceAuth(), TaskController.getWorkspaceTasks);
 
-router.patch('/:taskId', auth(), TaskController.updateTask);
+router.patch(
+  '/:taskId',
+  auth(),
+  validateRequest(TaskValidation.update),
+  TaskController.updateTask
+);
 
 router.patch(
   '/:taskId/status',

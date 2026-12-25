@@ -17,7 +17,11 @@ const createAnnouncement = catchAsync(async (req: Request, res: Response) => {
 
 const getWorkspaceAnnouncements = catchAsync(async (req: Request, res: Response) => {
   const { workspaceId } = req.params;
-  const result = await AnnouncementService.getWorkspaceAnnouncements(workspaceId as string);
+  const userId = req.user?.userId;
+  const result = await AnnouncementService.getWorkspaceAnnouncements(
+    workspaceId as string,
+    userId as string
+  );
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

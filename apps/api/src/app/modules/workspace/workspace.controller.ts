@@ -57,9 +57,13 @@ export const WorkspaceController = {
   inviteMember,
   getWorkspaceMembers,
   updateMemberRole: catchAsync(async (req: Request, res: Response) => {
-    const { memberId } = req.params;
+    const { workspaceId, memberId } = req.params;
     const { role } = req.body;
-    const result = await WorkspaceService.updateMemberRole(memberId as string, role);
+    const result = await WorkspaceService.updateMemberRole(
+      workspaceId as string,
+      memberId as string,
+      role
+    );
     sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,
@@ -68,8 +72,11 @@ export const WorkspaceController = {
     });
   }),
   removeMember: catchAsync(async (req: Request, res: Response) => {
-    const { memberId } = req.params;
-    const result = await WorkspaceService.removeMember(memberId as string);
+    const { workspaceId, memberId } = req.params;
+    const result = await WorkspaceService.removeMember(
+      workspaceId as string,
+      memberId as string
+    );
     sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,

@@ -61,11 +61,13 @@ const inviteOrgMember = catchAsync(async (req: Request, res: Response) => {
   const { organizationId } = req.params;
   const { email, role } = req.body;
   const inviterId = req.user?.userId;
+  const actorRole = req.orgMember?.role;
   const result = await OrganizationService.inviteOrgMember(
     organizationId as string,
     email,
     role,
-    inviterId as string
+    inviterId as string,
+    actorRole
   );
   sendResponse(res, {
     statusCode: httpStatus.CREATED,

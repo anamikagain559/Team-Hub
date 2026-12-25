@@ -1,4 +1,5 @@
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { SocketHelper } from '../../helper/socketHelper';
 
 const createNotification = async (data: {
@@ -25,7 +26,14 @@ const getMyNotifications = async (userId: string) => {
   return result;
 };
 
-const markAsRead = async (notificationId: string) => {
+const markAsRead = async (notificationId: string, userId: string) => {
+  const notification = await prisma.notification.findUnique({
+    where: { id: notificationId },
+  });
+  if (!notification || notification.userId !== userId) {
+    throw AppError.notFound('Notification not found');
+  }
+
   const result = await prisma.notification.update({
     where: { id: notificationId },
     data: { isRead: true },
