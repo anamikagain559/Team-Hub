@@ -32,7 +32,7 @@ packages/
 - **Backend (Express & TypeScript)**: Modular controller → service → route pattern with Zod validation, JWT auth (HTTP-only cookies), and role-based middleware.
 - **Data layer (Prisma + PostgreSQL)**: Organizations, workspaces, projects, goals, action items, announcements, comments, attachments, notifications, invitations, and activity log.
 - **Real-time**: Socket.io for workspace-scoped updates (tasks, announcements, activity, notifications).
-- **Integrations**: Cloudinary for uploads; Resend or SMTP for email (optional).
+- **Integrations**: Cloudinary for uploads; Resend or SMTP for email (optional); AI workspace insights powered by Gemini, OpenAI, or a keyless demo provider.
 - **Deployment**: Railway (frontend + API). The API also includes a Vercel serverless entry.
 
 ### Domain model & roles
@@ -68,6 +68,8 @@ Minimum required for the API:
 - `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` — random secrets
 
 Cloudinary and email settings are optional; uploads fail without Cloudinary and emails are skipped without Resend/SMTP.
+
+AI Copilot is also optional to configure. Set `GEMINI_API_KEY` or `OPENAI_API_KEY` in the API environment to use a hosted provider, or leave both unset to use the keyless demo provider. The API key is always kept server-side.
 
 For the web app, `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SOCKET_URL` default to the production Railway API if omitted, so set them to `http://localhost:5000/...` for local development.
 
@@ -126,6 +128,7 @@ CI runs the API type check and both test suites on pushes to `main` and on pull 
 - ✅ **Announcements & @mentions** with in-app notifications and email alerts
 - ✅ **Invitations** via tokenized links and email
 - ✅ **Activity feed** and workspace analytics dashboard
+- ✅ **AI Workspace Copilot** generating summaries, risks, and next actions from workspace data
 - ✅ **Command palette** (`Cmd/Ctrl+K`) and dark mode
 - ✅ **Real-time updates** over Socket.io
 - ✅ **Swagger/OpenAPI docs** at `/api/docs`

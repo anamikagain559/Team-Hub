@@ -869,6 +869,19 @@ const useWorkspaceStore = create((set, get) => ({
     }
   },
 
+  generateWorkspaceSummary: async (workspaceId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(
+      `${API_URL}/ai/workspace-summary`,
+      { workspaceId },
+      {
+        headers: { Authorization: accessToken },
+        silentError: true,
+      }
+    );
+    return response.data.data;
+  },
+
   fetchDashboardStats: async (workspaceId) => {
     const { accessToken } = useAuthStore.getState();
     try {

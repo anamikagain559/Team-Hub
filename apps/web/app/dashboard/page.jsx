@@ -10,6 +10,11 @@ import {
   Users,
   Activity,
   ArrowRight,
+  Sparkles,
+  RefreshCw,
+  AlertTriangle,
+  Lightbulb,
+  Bot,
 } from 'lucide-react';
 import {
   BarChart,
@@ -29,13 +34,21 @@ import Swal from 'sweetalert2';
 const STATUS_COLORS = ['#64748b', '#3b82f6', '#f59e0b', '#10b981'];
 
 export default function AnalyticsPage() {
-  const { currentWorkspace, fetchDashboardStats, fetchWorkspaceExportData } = useWorkspaceStore();
+  const {
+    currentWorkspace,
+    fetchDashboardStats,
+    fetchWorkspaceExportData,
+    generateWorkspaceSummary,
+  } = useWorkspaceStore();
   const [chartData, setChartData] = useState([]);
   const [statusData, setStatusData] = useState([]);
   const [memberWorkload, setMemberWorkload] = useState([]);
   const [recentActivities, setRecentActivities] = useState([]);
   const [stats, setStats] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [aiInsight, setAiInsight] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState(null);
 
   useEffect(() => {
     const loadStats = async () => {
@@ -79,6 +92,29 @@ export default function AnalyticsPage() {
 
     loadStats();
   }, [currentWorkspace]);
+
+  useEffect(() => {
+    setAiInsight(null);
+    setAiError(null);
+  }, [currentWorkspace?.id]);
+
+  const handleGenerateAiInsights = async () => {
+    if (!currentWorkspace?.id || aiLoading) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const result = await generateWorkspaceSummary(currentWorkspace.id);
+      setAiInsight(result);
+    } catch (error) {
+      setAiError(
+        error?.friendlyMessage ||
+          error?.response?.data?.message ||
+          'Unable to generate insights right now. Please try again.'
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const handleExportCSV = async () => {
     if (!currentWorkspace) return;
@@ -174,6 +210,153 @@ export default function AnalyticsPage() {
           </button>
         </div>
       </div>
+
+      {/* AI Workspace Copilot */}
+      <section className="relative overflow-hidden rounded-3xl border border-indigo-500/20 bg-gradient-to-br from-indigo-500/[0.08] via-white to-sky-500/[0.06] p-6 sm:p-7 dark:from-indigo-500/[0.14] dark:via-white/[0.02] dark:to-sky-500/[0.08]">
+        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-indigo-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-sky-500/10 blur-3xl" />
+
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-300">
+              <Sparkles className="h-3 w-3" />
+              AI Copilot
+            </div>
+            <h2 className="mt-3 text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+              AI Workspace Insights
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+              Turn live tasks, goals, and deadlines into an executive summary, delivery risks, and recommended next actions.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGenerateAiInsights}
+            disabled={aiLoading || !currentWorkspace?.id}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/20 transition-all hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {aiLoading ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin" />
+                Analyzing workspace...
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-4 w-4" />
+                {aiInsight ? 'Regenerate insights' : 'Generate AI insights'}
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="relative mt-6">
+          {aiError && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>{aiError}</p>
+            </div>
+          )}
+
+          {!aiError && !aiInsight && !aiLoading && (
+            <div className="grid gap-3 md:grid-cols-3">
+              {[
+                {
+                  icon: TrendingUp,
+                  title: 'Delivery health',
+                  desc: 'See overall progress across projects, tasks, and goals.',
+                },
+                {
+                  icon: AlertTriangle,
+                  title: 'Risk detection',
+                  desc: 'Surface overdue items and priority bottlenecks early.',
+                },
+                {
+                  icon: Lightbulb,
+                  title: 'Next best actions',
+                  desc: 'Get focused recommendations grounded in current work.',
+                },
+              ].map((item) => (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-black/5 bg-white/70 p-4 dark:border-white/10 dark:bg-white/[0.03]"
+                >
+                  <item.icon className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
+                  <div className="mt-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+                    {item.title}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {item.desc}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {aiLoading && (
+            <div className="flex items-center gap-3 rounded-2xl border border-black/5 bg-white/70 p-5 text-sm text-slate-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300">
+              <Bot className="h-5 w-5 animate-pulse text-indigo-500" />
+              Reading workspace activity and preparing your insights...
+            </div>
+          )}
+
+          {aiInsight && !aiLoading && (
+            <div className="rounded-2xl border border-black/5 bg-white/80 p-5 shadow-sm dark:border-white/10 dark:bg-[#0c0c12]/80">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  {aiInsight.headline}
+                </h3>
+                {aiInsight.generatedAt && (
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Generated {format(new Date(aiInsight.generatedAt), 'MMM d, h:mm a')}
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                {aiInsight.summary}
+              </p>
+
+              {(aiInsight.risks?.length > 0 || aiInsight.recommendations?.length > 0) && (
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  {aiInsight.risks?.length > 0 && (
+                    <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] p-4">
+                      <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.16em] text-amber-600 dark:text-amber-400">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Risks & watchouts
+                      </div>
+                      <ul className="mt-3 space-y-2">
+                        {aiInsight.risks.map((risk, index) => (
+                          <li key={index} className="flex gap-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                            <span>{risk}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {aiInsight.recommendations?.length > 0 && (
+                    <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-4">
+                      <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.16em] text-emerald-600 dark:text-emerald-400">
+                        <Lightbulb className="h-3.5 w-3.5" />
+                        Recommended next actions
+                      </div>
+                      <ul className="mt-3 space-y-2">
+                        {aiInsight.recommendations.map((action, index) => (
+                          <li key={index} className="flex gap-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                            <span>{action}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* KPI Cards */}
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

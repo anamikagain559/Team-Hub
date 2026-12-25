@@ -147,4 +147,24 @@ describe('Route-level authorization integration', () => {
 
     expect(res.status).toBe(403);
   });
+
+  it('requires authentication for AI workspace insights', async () => {
+    const res = await request(app)
+      .post('/api/v1/ai/workspace-summary')
+      .send({ workspaceId: 'ws1' });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('blocks outsiders from generating AI workspace insights', async () => {
+    workspaceMemberFindUnique.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post('/api/v1/ai/workspace-summary')
+      .set('Authorization', tokenFor('outsider'))
+      .send({ workspaceId: 'ws1' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.success).toBe(false);
+  });
 });
