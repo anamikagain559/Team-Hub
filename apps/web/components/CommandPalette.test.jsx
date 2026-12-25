@@ -19,8 +19,8 @@ describe('CommandPalette', () => {
   const mockPush = jest.fn();
   
   beforeEach(() => {
-    (useRouter as jest.Mock).mockReturnValue({ push: mockPush });
-    (useWorkspaceStore as jest.Mock).mockReturnValue({
+    useRouter.mockReturnValue({ push: mockPush });
+    useWorkspaceStore.mockReturnValue({
       currentWorkspace: { name: 'Test Workspace' },
     });
   });
