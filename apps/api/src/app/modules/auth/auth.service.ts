@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import config from '../../../config';
 import { jwtHelpers } from '../../helper/jwtHelpers';
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { Secret } from 'jsonwebtoken';
 import { InvitationService } from '../invitation/invitation.service';
 
@@ -83,12 +84,12 @@ const loginUser = async (payload: any) => {
   });
 
   if (!isUserExist) {
-    throw new Error('User does not exist');
+    throw AppError.unauthorized('User does not exist');
   }
 
   const isPasswordMatched = await bcrypt.compare(password, isUserExist.password);
   if (!isPasswordMatched) {
-    throw new Error('Password does not match');
+    throw AppError.unauthorized('Password does not match');
   }
 
   // Ensure any pending invitations sent to this email are activated on login
@@ -121,7 +122,7 @@ const refreshToken = async (token: string) => {
       config.jwt.refresh_secret as Secret
     );
   } catch (err) {
-    throw new Error('Invalid Refresh Token');
+    throw AppError.unauthorized('Invalid Refresh Token');
   }
 
   const { userId } = verifiedToken;
@@ -130,7 +131,7 @@ const refreshToken = async (token: string) => {
   });
 
   if (!isUserExist) {
-    throw new Error('User does not exist');
+    throw AppError.unauthorized('User does not exist');
   }
 
   const newAccessToken = jwtHelpers.generateToken(

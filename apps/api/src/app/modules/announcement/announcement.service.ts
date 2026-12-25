@@ -1,5 +1,6 @@
 import { Announcement } from '@prisma/client';
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { EmailHelper } from '../../helper/emailHelper';
 import { SocketHelper } from '../../helper/socketHelper';
 
@@ -14,7 +15,7 @@ const createAnnouncement = async (userId: string, data: any): Promise<Announceme
   });
 
   if (!member) {
-    throw new Error('You must be a member of this workspace to publish announcements');
+    throw AppError.forbidden('You must be a member of this workspace to publish announcements');
   }
 
   const result = await prisma.announcement.create({

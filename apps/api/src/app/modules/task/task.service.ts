@@ -1,5 +1,6 @@
 import { ActionItem } from '@prisma/client';
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { EmailHelper } from '../../helper/emailHelper';
 import { SocketHelper } from '../../helper/socketHelper';
 import { ActivityService } from '../activity/activity.service';
@@ -120,7 +121,7 @@ const getTaskById = async (taskId: string, userId?: string) => {
   });
 
   if (!task) {
-    throw new Error('Task not found');
+    throw AppError.notFound('Task not found');
   }
 
   if (userId) {
@@ -128,7 +129,7 @@ const getTaskById = async (taskId: string, userId?: string) => {
       where: { userId_workspaceId: { userId, workspaceId: task.workspaceId } },
     });
     if (!membership) {
-      throw new Error('Forbidden: You do not have access to this task');
+      throw AppError.forbidden('Forbidden: You do not have access to this task');
     }
   }
 
@@ -207,7 +208,7 @@ const updateTask = async (taskId: string, data: any, actorId?: string) => {
 const deleteTask = async (taskId: string, actorId?: string) => {
   const existing = await prisma.actionItem.findUnique({ where: { id: taskId } });
   if (!existing) {
-    throw new Error('Task not found');
+    throw AppError.notFound('Task not found');
   }
 
   if (actorId) {
@@ -215,7 +216,7 @@ const deleteTask = async (taskId: string, actorId?: string) => {
       where: { userId_workspaceId: { userId: actorId, workspaceId: existing.workspaceId } },
     });
     if (!membership || membership.role !== 'ADMIN') {
-      throw new Error('Forbidden: Only Workspace Admins/Managers can delete tasks');
+      throw AppError.forbidden('Forbidden: Only Workspace Admins/Managers can delete tasks');
     }
   }
 
@@ -242,7 +243,7 @@ const deleteTask = async (taskId: string, actorId?: string) => {
 const addTaskComment = async (taskId: string, userId: string, content: string) => {
   const task = await prisma.actionItem.findUnique({ where: { id: taskId } });
   if (!task) {
-    throw new Error('Task not found');
+    throw AppError.notFound('Task not found');
   }
 
   const comment = await prisma.taskComment.create({
@@ -300,10 +301,10 @@ const getTaskComments = async (taskId: string) => {
 const deleteTaskComment = async (commentId: string, userId: string) => {
   const comment = await prisma.taskComment.findUnique({ where: { id: commentId } });
   if (!comment) {
-    throw new Error('Comment not found');
+    throw AppError.notFound('Comment not found');
   }
   if (comment.userId !== userId) {
-    throw new Error('You can only delete your own comments');
+    throw AppError.forbidden('You can only delete your own comments');
   }
   return await prisma.taskComment.delete({ where: { id: commentId } });
 };
@@ -312,16 +313,16 @@ const deleteTaskComment = async (commentId: string, userId: string) => {
 const addTaskAttachment = async (taskId: string, userId: string, file: any) => {
   const task = await prisma.actionItem.findUnique({ where: { id: taskId } });
   if (!task) {
-    throw new Error('Task not found');
+    throw AppError.notFound('Task not found');
   }
 
   if (!file) {
-    throw new Error('No file provided');
+    throw AppError.badRequest('No file provided');
   }
 
   const uploaded = await FileUploadHelper.uploadToCloudinary(file);
   if (!uploaded?.secure_url) {
-    throw new Error('File upload to Cloudinary failed');
+    throw AppError.badGateway('File upload to Cloudinary failed');
   }
 
   const attachment = await prisma.taskAttachment.create({
