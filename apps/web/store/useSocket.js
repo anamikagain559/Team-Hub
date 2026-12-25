@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import io from 'socket.io-client';
 import useAuthStore from './useAuthStore';
 
-const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || 'https://api-production-4940.up.railway.app/api/v1';
+const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || 'https://team-hub-three-alpha.vercel.app/api/v1';
 
 export const useSocket = () => {
   const socketRef = useRef(null);

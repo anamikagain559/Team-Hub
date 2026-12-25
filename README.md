@@ -8,9 +8,9 @@ A full-stack collaborative platform for teams to manage organizations, workspace
 
 | Service | URL |
 | :--- | :--- |
-| **Frontend (Live Web)** | [https://web-production-12fe.up.railway.app](https://web-production-12fe.up.railway.app) |
-| **Backend (API Server)** | [https://api-production-4940.up.railway.app](https://api-production-4940.up.railway.app) |
-| **API Documentation (Swagger)** | [https://api-production-4940.up.railway.app/api/docs](https://api-production-4940.up.railway.app/api/docs) |
+| **Frontend (Live Web)** | [https://team-hub-98ha.vercel.app](https://team-hub-98ha.vercel.app) |
+| **Backend (API Server)** | [https://team-hub-three-alpha.vercel.app](https://team-hub-three-alpha.vercel.app) |
+| **API Documentation (Swagger)** | [https://team-hub-three-alpha.vercel.app/api/docs](https://team-hub-three-alpha.vercel.app/api/docs) |
 
 ---
 
@@ -33,7 +33,7 @@ packages/
 - **Data layer (Prisma + PostgreSQL)**: Organizations, workspaces, projects, goals, action items, announcements, comments, attachments, notifications, invitations, and activity log.
 - **Real-time**: Socket.io for workspace-scoped updates (tasks, announcements, activity, notifications).
 - **Integrations**: Cloudinary for uploads; Resend or SMTP for email (optional); AI workspace insights powered by Gemini, OpenAI, or a keyless demo provider.
-- **Deployment**: Railway (frontend + API). The API also includes a Vercel serverless entry.
+- **Deployment**: Vercel (web frontend + serverless API).
 
 ### Domain model & roles
 - **Organization**: top-level tenant with `OWNER`, `ADMIN`, `MEMBER` roles (`orgAuth` middleware).
@@ -71,7 +71,7 @@ Cloudinary and email settings are optional; uploads fail without Cloudinary and 
 
 AI Copilot is also optional to configure. Set `GEMINI_API_KEY` or `OPENAI_API_KEY` in the API environment to use a hosted provider, or leave both unset to use the keyless demo provider. The API key is always kept server-side.
 
-For the web app, `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SOCKET_URL` default to the production Railway API if omitted, so set them to `http://localhost:5000/...` for local development.
+For the web app, `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SOCKET_URL` default to the production Vercel API if omitted, so set them to `http://localhost:5000/...` for local development.
 
 ### 3. Push schema and seed the database
 ```bash
