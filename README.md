@@ -1,6 +1,6 @@
 # 🚀 TeamHub - Collaborative Team Hub
 
-A premium, full-stack collaborative platform designed for high-performance teams to manage goals, announcements, and action items in real-time. Built with a modern aesthetic, robust monorepo architecture, and optimized for performance.
+A full-stack collaborative platform for teams to manage organizations, workspaces, projects, goals, tasks, announcements, and activity feeds in real time. Built with a Turborepo monorepo, Next.js App Router frontend, Express/Prisma API, and Socket.io.
 
 ---
 
@@ -16,77 +16,116 @@ A premium, full-stack collaborative platform designed for high-performance teams
 
 ## 🏗️ Architecture Overview
 
-TeamHub is architected as a **Turborepo Monorepo** for seamless development between the frontend and backend.
+TeamHub is a **Turborepo monorepo** with shared config packages:
 
-- **Frontend (Next.js 14)**: Uses the **App Router** for layout-based navigation and **Zustand** for lightweight, high-performance state management. Styling is powered by **Tailwind CSS** with a custom design system.
-- **Backend (Express & TypeScript)**: Follows a modular controller-service-route pattern. **Prisma ORM** manages the PostgreSQL database with type safety.
-- **Real-time Layer**: **Socket.io** enables instant updates across clients for mentions, notifications, and goal progress.
-- **Infrastructure**: Hosted on **Railway** with CI/CD integration. Images are managed via **Cloudinary**.
+```
+apps/
+  api/    Express + TypeScript + Prisma + Socket.io (port 5000)
+  web/    Next.js 14 App Router + Zustand + Tailwind CSS (port 3000)
+packages/
+  eslint-config/       Shared ESLint configs
+  typescript-config/   Shared tsconfig bases
+  ui/                  Shared UI components
+```
 
----
+- **Frontend (Next.js 14)**: App Router, Zustand stores, Tailwind CSS design system, dark mode, command palette (`Ctrl/Cmd+K`).
+- **Backend (Express & TypeScript)**: Modular controller → service → route pattern with Zod validation, JWT auth (HTTP-only cookies), and role-based middleware.
+- **Data layer (Prisma + PostgreSQL)**: Organizations, workspaces, projects, goals, action items, announcements, comments, attachments, notifications, invitations, and activity log.
+- **Real-time**: Socket.io for workspace-scoped updates (tasks, announcements, activity, notifications).
+- **Integrations**: Cloudinary for uploads; Resend or SMTP for email (optional).
+- **Deployment**: Railway (frontend + API). The API also includes a Vercel serverless entry.
 
-## 🚀 Advanced Features (Technical Depth)
-
-### 1. Optimistic UI & State Synchronization
-We use **Zustand** to implement optimistic updates. When a user changes a goal status or adds a reaction, the UI updates instantly. A background sync process communicates with the API, and if a failure occurs, the state is rolled back gracefully using saved snapshots.
-
-### 2. Granular RBAC (Role-Based Access Control)
-The system differentiates between **Global Roles** (Admin/Member) and **Workspace Roles**. Permissions are enforced at both the middleware level (API) and component level (Frontend).
-- **Admins**: Can manage all workspaces, users, and system settings.
-- **Workspace Admins**: Can invite/remove members and modify workspace details.
-- **Members**: Can create goals and announcements within their assigned workspaces.
-
-### 3. Command Palette (Omnibar)
-Built with specialized keyboard listeners, the Command Palette (`Cmd+K` or `Ctrl+K`) allows users to navigate the entire application without leaving the keyboard, searching through workspaces, goals, and team members.
-
----
-
-## 🛠️ Tech Stack
-
-- **Monorepo**: Turborepo
-- **Frontend**: Next.js 14, Zustand, Tailwind CSS, Framer Motion
-- **Backend**: Node.js, Express, TypeScript, Prisma ORM
-- **Database**: PostgreSQL
-- **Real-time**: Socket.io
-- **Auth**: JWT with HTTP-Only Cookies
-- **File Storage**: Cloudinary
-- **Documentation**: Swagger / OpenAPI
+### Domain model & roles
+- **Organization**: top-level tenant with `OWNER`, `ADMIN`, `MEMBER` roles (`orgAuth` middleware).
+- **Workspace**: project container inside an organization with workspace-level roles checked by `workspaceAuth`.
+- **Projects**: task boards with keys, leads, deadlines, and progress stats (`/dashboard/projects`).
+- **Platform Admin**: `UserRole.ADMIN` can manage all organizations via `/admin` endpoints.
+- **Invitations**: tokenized invite links (`/invite/accept`) with email delivery.
 
 ---
 
+## 🚀 Quick Setup
 
-## 🚀 Quick Setup & Seeding
+### Prerequisites
+- Node.js 20+ (repo specifies `npm@11.8.0`)
+- PostgreSQL database (local or hosted, e.g. Neon)
 
-### 1. Installation
+### 1. Install dependencies
 ```bash
 npm install
 ```
 
-### 2. Database Setup & Seeding
+### 2. Configure environment variables
+Copy the examples and fill in your values:
+
+```bash
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+```
+
+Minimum required for the API:
+- `DATABASE_URL` — PostgreSQL connection string
+- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` — random secrets
+
+Cloudinary and email settings are optional; uploads fail without Cloudinary and emails are skipped without Resend/SMTP.
+
+For the web app, `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SOCKET_URL` default to the production Railway API if omitted, so set them to `http://localhost:5000/...` for local development.
+
+### 3. Push schema and seed the database
 ```bash
 cd apps/api
 npx prisma db push
 npx prisma db seed
 ```
 
-### 3. Running Development Server
+### 4. Run development servers
 ```bash
-# From root
+# From the repo root
 npm run dev
 ```
+- Web: http://localhost:3000
+- API: http://localhost:5000
+- Swagger docs: http://localhost:5000/api/docs
 
-### 4. Default Demo Credentials
-- **Admin Email**: `admin@teamhub.com` (Password: `admin123`)
-- **Member Email**: `member@teamhub.com` (Password: `member123`)
+### Demo credentials (from `prisma/seed.ts`)
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| Platform Admin | `admin@teamhub.com` | `admin123` |
+| Member | `member@teamhub.com` | `member123` |
+| Workspace Lead | `lead@teamhub.com` | `lead123` |
+| Designer | `designer@teamhub.com` | `designer123` |
 
 ---
 
-## 👨‍💻 Key Features List
-- ✅ **Dynamic Workspaces**: Create and manage multiple team environments.
-- ✅ **Goal Tracking**: Interactive milestones and progress visualization.
-- ✅ **Real-time Mentions**: @mention team members in announcements.
-- ✅ **Smart Notifications**: Instant alerts for mentions and assignments.
-- ✅ **Action Items Board**: Modern task management interface.
-- ✅ **Dark Mode**: Premium aesthetic with persistence.
+## 🧪 Testing & Quality
 
-Developed with ❤️ for high-performance teams.
+```bash
+# API unit/integration tests (Jest + Supertest)
+npm test --workspace=api
+
+# Web component tests (Jest + Testing Library)
+npm test --workspace=web
+
+# API type check
+npm run check-types --workspace=api
+
+# Lint / build via Turbo
+npm run lint
+npm run build
+```
+
+CI runs the API type check and both test suites on pushes to `main` and on pull requests (`.github/workflows/ci.yml`).
+
+---
+
+## ✨ Key Features
+- ✅ **Organizations & workspaces** with granular role-based access control
+- ✅ **Projects** with task boards, keys, deadlines, and progress stats
+- ✅ **Goal tracking** with milestones and status updates
+- ✅ **Action items board** with drag/move statuses, comments, and attachments
+- ✅ **Announcements & @mentions** with in-app notifications and email alerts
+- ✅ **Invitations** via tokenized links and email
+- ✅ **Activity feed** and workspace analytics dashboard
+- ✅ **Command palette** (`Cmd/Ctrl+K`) and dark mode
+- ✅ **Real-time updates** over Socket.io
+- ✅ **Swagger/OpenAPI docs** at `/api/docs`

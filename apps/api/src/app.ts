@@ -33,9 +33,9 @@ app.get('/', (req: Request, res: Response) => {
 
 // global error handler
 app.use((err: any, req: Request, res: Response, next: any) => {
-  try {
-    require('fs').appendFileSync('error.log', new Date().toISOString() + ' - ' + JSON.stringify({ name: err.name, code: err.code || err.errorCode, message: err.message, stack: err.stack, issues: err.issues }) + '\n');
-  } catch (e) { }
+  console.error(
+    `[Error] ${new Date().toISOString()} ${err.name || 'Error'}: ${err.message || 'Unknown error'}`
+  );
 
   let statusCode = err.status || err.statusCode || httpStatus.INTERNAL_SERVER_ERROR;
   let message = err.message || 'Something went wrong! Please try again.';
@@ -106,6 +106,45 @@ app.use((err: any, req: Request, res: Response, next: any) => {
   else if (rawMsg.toLowerCase().includes('invalid api key') || rawMsg.toLowerCase().includes('cloudinary')) {
     statusCode = httpStatus.BAD_GATEWAY;
     message = 'Media upload service configuration error. Please check Cloudinary API credentials.';
+  }
+  // 6. Plain domain errors thrown by services/middleware (no explicit status yet)
+  else if (!err.status && !err.statusCode && err instanceof Error) {
+    const lower = rawMsg.toLowerCase();
+    if (
+      lower.includes('password does not match') ||
+      lower.includes('user does not exist') ||
+      lower.includes('invalid credentials')
+    ) {
+      statusCode = httpStatus.BAD_REQUEST;
+    } else if (
+      lower.includes('not authorized') ||
+      lower.includes('unauthorized') ||
+      lower.includes('invalid token')
+    ) {
+      statusCode = httpStatus.UNAUTHORIZED;
+    } else if (
+      lower.startsWith('forbidden') ||
+      lower.includes('not a member') ||
+      lower.includes('do not have access') ||
+      lower.includes('only workspace admin')
+    ) {
+      statusCode = httpStatus.FORBIDDEN;
+    } else if (lower.includes('not found')) {
+      statusCode = httpStatus.NOT_FOUND;
+    } else if (
+      lower.includes('already exists') ||
+      lower.includes('already been accepted') ||
+      lower.includes('already a member') ||
+      lower.includes('already in use')
+    ) {
+      statusCode = httpStatus.CONFLICT;
+    } else if (
+      lower.includes('required') ||
+      lower.includes('is missing') ||
+      lower.includes('invalid')
+    ) {
+      statusCode = httpStatus.BAD_REQUEST;
+    }
   }
 
   res.status(statusCode).json({
