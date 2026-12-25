@@ -45,9 +45,10 @@ export function getHumanReadableError(error) {
   }
 
   if (status === 401) {
+    const isLoginAttempt = String(error.config?.url || '').includes('/auth/login');
     return {
-      title: 'Session Expired',
-      message: rawMessage || 'Please log in again to continue.',
+      title: isLoginAttempt ? 'Login Failed' : 'Session Expired',
+      message: rawMessage || (isLoginAttempt ? 'Invalid email or password.' : 'Please log in again to continue.'),
     };
   }
 
