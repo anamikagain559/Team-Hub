@@ -754,45 +754,6 @@ const useWorkspaceStore = create((set, get) => ({
     }
   },
 
-  inviteMember: async (workspaceId, inviteData) => {
-    const { accessToken } = useAuthStore.getState();
-    set({ isLoading: true });
-    try {
-      const response = await axios.post(`${API_URL}/workspaces/${workspaceId}/invite`, inviteData, {
-        headers: { Authorization: accessToken }
-      });
-      return response.data.data;
-    } catch (error) {
-      set({ isLoading: false });
-      throw error;
-    } finally {
-      set({ isLoading: false });
-    }
-  },
-
-  updateMemberRole: async (memberId, role) => {
-    const { accessToken } = useAuthStore.getState();
-    try {
-      const response = await axios.patch(`${API_URL}/workspaces/members/${memberId}`, { role }, {
-        headers: { Authorization: accessToken }
-      });
-      return response.data.data;
-    } catch (error) {
-      throw error;
-    }
-  },
-
-  removeMember: async (memberId) => {
-    const { accessToken } = useAuthStore.getState();
-    try {
-      await axios.delete(`${API_URL}/workspaces/members/${memberId}`, {
-        headers: { Authorization: accessToken }
-      });
-    } catch (error) {
-      throw error;
-    }
-  },
-
   fetchAllUsers: async () => {
     const { accessToken } = useAuthStore.getState();
     set({ isLoading: true });
