@@ -1,6 +1,7 @@
 import { v2 as cloudinary } from 'cloudinary';
 import multer from 'multer';
 import config from '../../config';
+import { AppError } from '../shared/AppError';
 import { ICloudinaryResponse, IUploadFile } from '../types/file';
 
 cloudinary.config({
@@ -19,7 +20,7 @@ const uploadToCloudinary = async (
   file: IUploadFile
 ): Promise<ICloudinaryResponse | undefined> => {
   if (!file?.buffer) {
-    throw new Error('No file data received for upload');
+    throw AppError.badRequest('No file data received for upload');
   }
 
   return new Promise((resolve, reject) => {

@@ -1,8 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
-import httpStatus from 'http-status';
 import { Secret } from 'jsonwebtoken';
 import config from '../../config';
 import { jwtHelpers } from '../helper/jwtHelpers';
+import { AppError } from '../shared/AppError';
 
 /**
  * Authentication middleware to verify JWT tokens and enforce role-based access control (RBAC).
@@ -14,7 +14,7 @@ const auth = (...roles: string[]) => {
       // Get token from header
       const token = req.headers.authorization;
       if (!token) {
-        throw new Error('You are not authorized');
+        throw AppError.unauthorized('You are not authorized');
       }
 
       // Verify token
@@ -26,7 +26,7 @@ const auth = (...roles: string[]) => {
 
       // Check if user has required role
       if (roles.length && !roles.includes(verifiedUser.role)) {
-        throw new Error('Forbidden');
+        throw AppError.forbidden('Forbidden');
       }
       next();
     } catch (error) {

@@ -1,4 +1,5 @@
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { OrgRole, SubscriptionPlan, WorkspaceRole } from '@prisma/client';
 import { EmailHelper } from '../../helper/emailHelper';
 import { ActivityService } from '../activity/activity.service';
@@ -109,7 +110,7 @@ const getOrganizationById = async (organizationId: string, userId: string) => {
   });
 
   if (!org) {
-    throw new Error('Organization not found');
+    throw AppError.notFound('Organization not found');
   }
 
   const membership = org.members.find((m: any) => m.userId === userId);
@@ -121,7 +122,7 @@ const getOrganizationById = async (organizationId: string, userId: string) => {
 
 const updateOrganization = async (organizationId: string, data: any, actorRole?: string) => {
   if (data.plan !== undefined && actorRole !== OrgRole.OWNER) {
-    throw new Error('Forbidden: Only the Organization OWNER can change the subscription plan');
+    throw AppError.forbidden('Forbidden: Only the Organization OWNER can change the subscription plan');
   }
 
   return await prisma.organization.update({
@@ -148,12 +149,12 @@ const inviteOrgMember = async (
   });
 
   if (!org) {
-    throw new Error('Organization not found');
+    throw AppError.notFound('Organization not found');
   }
 
   // Enforce SaaS Free plan member quota
   if (org.plan === SubscriptionPlan.FREE && org._count.members >= 10) {
-    throw new Error('Free plan limit reached (max 10 members). Upgrade to PRO to invite more members.');
+    throw AppError.forbidden('Free plan limit reached (max 10 members). Upgrade to PRO to invite more members.', 'PLAN_LIMIT_REACHED');
   }
 
   const inviter = inviterId ? await prisma.user.findUnique({ where: { id: inviterId } }) : null;
@@ -180,7 +181,7 @@ const inviteOrgMember = async (
   });
 
   if (existing) {
-    throw new Error('User is already a member of this organization');
+    throw AppError.conflict('User is already a member of this organization');
   }
 
   const member = await prisma.organizationMember.create({
@@ -219,10 +220,10 @@ const updateOrgMemberRole = async (
 ) => {
   const target = await prisma.organizationMember.findUnique({ where: { id: memberId } });
   if (!target || target.organizationId !== organizationId) {
-    throw new Error('Organization member not found in this tenant');
+    throw AppError.notFound('Organization member not found in this tenant');
   }
   if ((target.role === OrgRole.OWNER || role === OrgRole.OWNER) && actorRole !== OrgRole.OWNER) {
-    throw new Error('Forbidden: Only an Organization OWNER can assign or modify OWNER roles');
+    throw AppError.forbidden('Forbidden: Only an Organization OWNER can assign or modify OWNER roles');
   }
 
   return await prisma.organizationMember.update({
@@ -237,10 +238,10 @@ const updateOrgMemberRole = async (
 const removeOrgMember = async (organizationId: string, memberId: string, actorRole?: string) => {
   const target = await prisma.organizationMember.findUnique({ where: { id: memberId } });
   if (!target || target.organizationId !== organizationId) {
-    throw new Error('Organization member not found in this tenant');
+    throw AppError.notFound('Organization member not found in this tenant');
   }
   if (target.role === OrgRole.OWNER && actorRole !== OrgRole.OWNER) {
-    throw new Error('Forbidden: Only an Organization OWNER can remove an OWNER');
+    throw AppError.forbidden('Forbidden: Only an Organization OWNER can remove an OWNER');
   }
 
   return await prisma.organizationMember.delete({
@@ -358,7 +359,7 @@ const adminCreateOrganization = async (actorId: string, data: any) => {
       where: { email: data.ownerEmail.trim() },
     });
     if (!ownerUser) {
-      throw new Error(`No registered user found with email: ${data.ownerEmail}`);
+      throw AppError.notFound(`No registered user found with email: ${data.ownerEmail}`);
     }
     ownerUserId = ownerUser.id;
   }
@@ -412,7 +413,7 @@ const adminDeleteOrganization = async (organizationId: string, actorId: string) 
   });
 
   if (!existing) {
-    throw new Error('Organization not found');
+    throw AppError.notFound('Organization not found');
   }
 
   const workspaceIds = existing.workspaces.map((w: any) => w.id);

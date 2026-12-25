@@ -1,5 +1,6 @@
 import { Workspace, WorkspaceRole } from '@prisma/client';
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { EmailHelper } from '../../helper/emailHelper';
 import { InvitationService } from '../invitation/invitation.service';
 import { NotificationService } from '../notification/notification.service';
@@ -73,7 +74,7 @@ const inviteMember = async (workspaceId: string, email: string, role: WorkspaceR
   });
 
   if (!workspace) {
-    throw new Error('Workspace not found');
+    throw AppError.notFound('Workspace not found');
   }
 
   const inviter = inviterId ? await prisma.user.findUnique({
@@ -103,7 +104,7 @@ const inviteMember = async (workspaceId: string, email: string, role: WorkspaceR
   });
 
   if (isAlreadyMember) {
-    throw new Error('User is already a member of this workspace');
+    throw AppError.conflict('User is already a member of this workspace');
   }
 
   const result = await prisma.workspaceMember.create({

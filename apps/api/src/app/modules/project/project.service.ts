@@ -1,4 +1,5 @@
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { ActivityService } from '../activity/activity.service';
 import { SocketHelper } from '../../helper/socketHelper';
 
@@ -22,7 +23,7 @@ const createProject = async (userId: string, data: any) => {
   });
 
   if (!workspace) {
-    throw new Error('Workspace not found');
+    throw AppError.notFound('Workspace not found');
   }
 
   const project = await prisma.project.create({
@@ -128,14 +129,14 @@ const getProjectById = async (projectId: string, userId?: string) => {
   });
 
   if (!project) {
-    throw new Error('Project not found');
+    throw AppError.notFound('Project not found');
   }
 
   // Enforce strict tenant/workspace access for members
   if (userId) {
     const isMember = project.workspace?.members?.some((m: any) => m.userId === userId);
     if (!isMember) {
-      throw new Error('Forbidden: You do not have access to this project');
+      throw AppError.forbidden('Forbidden: You do not have access to this project');
     }
   }
 
@@ -145,14 +146,14 @@ const getProjectById = async (projectId: string, userId?: string) => {
 const updateProject = async (projectId: string, userId: string, data: any) => {
   const existing = await prisma.project.findUnique({ where: { id: projectId } });
   if (!existing) {
-    throw new Error('Project not found');
+    throw AppError.notFound('Project not found');
   }
 
   const membership = await prisma.workspaceMember.findUnique({
     where: { userId_workspaceId: { userId, workspaceId: existing.workspaceId } },
   });
   if (!membership || membership.role !== 'ADMIN') {
-    throw new Error('Forbidden: Only Workspace Admins/Managers can update projects');
+    throw AppError.forbidden('Forbidden: Only Workspace Admins/Managers can update projects');
   }
 
   const updated = await prisma.project.update({
@@ -188,14 +189,14 @@ const updateProject = async (projectId: string, userId: string, data: any) => {
 const deleteProject = async (projectId: string, userId: string) => {
   const existing = await prisma.project.findUnique({ where: { id: projectId } });
   if (!existing) {
-    throw new Error('Project not found');
+    throw AppError.notFound('Project not found');
   }
 
   const membership = await prisma.workspaceMember.findUnique({
     where: { userId_workspaceId: { userId, workspaceId: existing.workspaceId } },
   });
   if (!membership || membership.role !== 'ADMIN') {
-    throw new Error('Forbidden: Only Workspace Admins/Managers can delete projects');
+    throw AppError.forbidden('Forbidden: Only Workspace Admins/Managers can delete projects');
   }
 
   await prisma.project.delete({ where: { id: projectId } });

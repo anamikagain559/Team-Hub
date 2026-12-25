@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
 import prisma from '../../shared/prisma';
+import { AppError } from '../../shared/AppError';
 import { EmailHelper } from '../../helper/emailHelper';
 import { OrgRole, WorkspaceRole } from '@prisma/client';
 
@@ -56,13 +57,13 @@ const createOrSendInvitation = async (params: {
 const getInvitationDetails = async (token: string) => {
   const invitation = await prisma.invitation.findUnique({ where: { token } });
   if (!invitation) {
-    throw new Error('Invitation link is invalid.');
+    throw AppError.badRequest('Invitation link is invalid.');
   }
   if (invitation.status === 'ACCEPTED') {
-    throw new Error('This invitation has already been accepted.');
+    throw AppError.conflict('This invitation has already been accepted.');
   }
   if (invitation.expiresAt < new Date()) {
-    throw new Error('This invitation link has expired. Please request a new one.');
+    throw AppError.gone('This invitation link has expired. Please request a new one.');
   }
 
   const [workspace, organization, inviter] = await Promise.all([
@@ -98,13 +99,13 @@ const getInvitationDetails = async (token: string) => {
 const acceptInvitation = async (token: string, userId: string) => {
   const invitation = await prisma.invitation.findUnique({ where: { token } });
   if (!invitation) {
-    throw new Error('Invitation link is invalid.');
+    throw AppError.badRequest('Invitation link is invalid.');
   }
   if (invitation.status === 'ACCEPTED') {
-    throw new Error('This invitation has already been accepted.');
+    throw AppError.conflict('This invitation has already been accepted.');
   }
   if (invitation.expiresAt < new Date()) {
-    throw new Error('This invitation link has expired.');
+    throw AppError.gone('This invitation link has expired.');
   }
 
   let orgId = invitation.organizationId;

@@ -1,6 +1,7 @@
 import request from 'supertest';
 import app from '../../../app';
 import { AuthService } from './auth.service';
+import { AppError } from '../../shared/AppError';
 
 // Mock the service so we don't need a real DB for integration test
 jest.mock('./auth.service');
@@ -26,8 +27,10 @@ describe('Auth Integration Tests', () => {
       expect(response.header['set-cookie']).toBeDefined();
     });
 
-    it('should return 400/500 if login fails', async () => {
-      (AuthService.loginUser as jest.Mock).mockRejectedValue(new Error('User does not exist'));
+    it('should return 401 when credentials are invalid', async () => {
+      (AuthService.loginUser as jest.Mock).mockRejectedValue(
+        AppError.unauthorized('User does not exist')
+      );
 
       const response = await request(app)
         .post('/api/v1/auth/login')
@@ -36,9 +39,40 @@ describe('Auth Integration Tests', () => {
           password: 'password123',
         });
 
-      expect(response.status).toBe(400); // Because global error handler converts it
+      expect(response.status).toBe(401);
       expect(response.body.success).toBe(false);
-      expect(response.body.message).toContain('User does not exist');
+      expect(response.body.message).toBe('User does not exist');
+    });
+
+    it('should return 400 for invalid request body', async () => {
+      const response = await request(app)
+        .post('/api/v1/auth/login')
+        .send({
+          email: 'not-an-email',
+          password: 'password123',
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.success).toBe(false);
+      expect(AuthService.loginUser).not.toHaveBeenCalled();
+    });
+
+    it('should hide internal messages for unexpected errors', async () => {
+      (AuthService.loginUser as jest.Mock).mockRejectedValue(
+        new Error('Sensitive database detail')
+      );
+
+      const response = await request(app)
+        .post('/api/v1/auth/login')
+        .send({
+          email: 'test@example.com',
+          password: 'password123',
+        });
+
+      expect(response.status).toBe(500);
+      expect(response.body.success).toBe(false);
+      expect(response.body.message).toBe('Something went wrong! Please try again.');
+      expect(response.body.message).not.toContain('Sensitive database detail');
     });
   });
 });
