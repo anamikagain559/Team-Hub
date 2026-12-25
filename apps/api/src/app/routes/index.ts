@@ -11,6 +11,7 @@ import { NotificationRoutes } from '../modules/notification/notification.route';
 import { AnalyticsRoutes } from '../modules/analytics/analytics.route';
 import { ActivityRoutes } from '../modules/activity/activity.route';
 import { InvitationRoutes } from '../modules/invitation/invitation.route';
+import { AiRoutes } from '../modules/ai/ai.route';
 
 const router = express.Router();
 
@@ -62,6 +63,10 @@ const moduleRoutes = [
   {
     path: '/invitations',
     route: InvitationRoutes,
+  },
+  {
+    path: '/ai',
+    route: AiRoutes,
   },
 ];
 
