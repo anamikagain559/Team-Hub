@@ -1,5 +1,6 @@
 "use client";
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import useWorkspaceStore from '../../../store/useWorkspaceStore';
 import Swal from 'sweetalert2';
 import {
@@ -14,9 +15,11 @@ import {
   CheckCircle2,
   Sparkles,
   Loader2,
+  CreditCard,
+  Receipt,
 } from 'lucide-react';
 
-export default function OrganizationPage() {
+function OrganizationContent() {
   const {
     organizations,
     currentOrganization,
@@ -24,15 +27,23 @@ export default function OrganizationPage() {
     setCurrentOrganization,
     createOrganization,
     fetchOrganizationDetails,
-    updateOrganization,
     inviteOrgMember,
     updateOrgMemberRole,
     removeOrgMember,
     fetchWorkspaces,
+    createBillingCheckout,
+    confirmBillingPayment,
+    downgradeOrgPlan,
+    fetchBillingHistory,
   } = useWorkspaceStore();
 
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
   const [orgDetails, setOrgDetails] = useState(null);
+  const [billingHistory, setBillingHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [checkoutLoading, setCheckoutLoading] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newOrgName, setNewOrgName] = useState('');
   const [newOrgDesc, setNewOrgDesc] = useState('');
@@ -46,8 +57,12 @@ export default function OrganizationPage() {
     const targetOrg = currentOrganization || orgs?.[0];
     if (targetOrg?.id) {
       try {
-        const details = await fetchOrganizationDetails(targetOrg.id);
+        const [details, payments] = await Promise.all([
+          fetchOrganizationDetails(targetOrg.id),
+          fetchBillingHistory(targetOrg.id).catch(() => []),
+        ]);
         setOrgDetails(details);
+        setBillingHistory(payments);
       } catch (e) {
         console.error(e);
       }
@@ -58,6 +73,49 @@ export default function OrganizationPage() {
   useEffect(() => {
     loadData();
   }, [currentOrganization?.id]);
+
+  // Handle return from Stripe Checkout (?payment=success&session_id=...)
+  useEffect(() => {
+    const paymentStatus = searchParams.get('payment');
+    const stripeSessionId = searchParams.get('session_id');
+
+    if (paymentStatus === 'success' && stripeSessionId) {
+      (async () => {
+        try {
+          await confirmBillingPayment(stripeSessionId, 'STRIPE_CARD');
+          await loadData();
+          Swal.fire({
+            icon: 'success',
+            title: 'Subscription Upgraded!',
+            text: 'Your Stripe payment was verified and your plan is active.',
+            confirmButtonColor: '#6366f1',
+          });
+        } catch (err) {
+          console.error(err);
+        } finally {
+          router.replace('/dashboard/organization');
+        }
+      })();
+    } else if (paymentStatus === 'cancelled') {
+      Swal.fire({
+        icon: 'info',
+        title: 'Checkout Cancelled',
+        text: 'Your plan was not changed.',
+        timer: 2000,
+        showConfirmButton: false,
+      });
+      router.replace('/dashboard/organization');
+    }
+  }, [searchParams]);
+
+  // Handle automatic checkout launch right after registering a paid plan (?autoCheckout=PRO)
+  useEffect(() => {
+    const autoPlan = searchParams.get('autoCheckout');
+    if (autoPlan && ['PRO', 'ENTERPRISE'].includes(autoPlan) && orgDetails?.id && orgDetails?.currentUserRole === 'OWNER') {
+      router.replace('/dashboard/organization');
+      handlePlanChange(autoPlan);
+    }
+  }, [orgDetails?.id, searchParams]);
 
   const handleCreateOrg = async (e) => {
     e.preventDefault();
@@ -86,7 +144,7 @@ export default function OrganizationPage() {
       await inviteOrgMember(orgDetails.id, { email: inviteEmail.trim(), role: inviteRole });
       setInviteEmail('');
       await loadData();
-      Swal.fire({ icon: 'success', title: 'Member Added', timer: 1500, showConfirmButton: false });
+      Swal.fire({ icon: 'success', title: 'Invitation Sent / Member Added', timer: 1500, showConfirmButton: false });
     } catch (err) {
       Swal.fire({ icon: 'error', title: 'Invite Failed', text: err.response?.data?.message || err.message });
     } finally {
@@ -94,14 +152,42 @@ export default function OrganizationPage() {
     }
   };
 
-  const handlePlanChange = async (plan) => {
-    if (!orgDetails?.id) return;
+  const handlePlanChange = async (tier) => {
+    if (!orgDetails?.id || tier === orgDetails.plan) return;
+
+    if (tier === 'FREE') {
+      const confirm = await Swal.fire({
+        title: 'Downgrade to FREE Plan?',
+        text: 'Your organization will be capped at 10 members.',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#ef4444',
+        confirmButtonText: 'Yes, Downgrade',
+      });
+      if (!confirm.isConfirmed) return;
+
+      setCheckoutLoading('FREE');
+      try {
+        await downgradeOrgPlan(orgDetails.id);
+        await loadData();
+        Swal.fire({ icon: 'success', title: 'Downgraded to FREE Plan', timer: 1500, showConfirmButton: false });
+      } catch (err) {
+        // Handled globally
+      } finally {
+        setCheckoutLoading(null);
+      }
+      return;
+    }
+
+    // Paid upgrade (PRO / ENTERPRISE) -> Launch Payment Gateway Checkout
+    setCheckoutLoading(tier);
     try {
-      await updateOrganization(orgDetails.id, { plan });
-      await loadData();
-      Swal.fire({ icon: 'success', title: `Switched to ${plan} Plan`, timer: 1500, showConfirmButton: false });
+      const session = await createBillingCheckout(orgDetails.id, tier);
+      if (session?.checkoutUrl) {
+        window.location.href = session.checkoutUrl;
+      }
     } catch (err) {
-      Swal.fire({ icon: 'error', title: 'Update Failed', text: err.response?.data?.message || err.message });
+      setCheckoutLoading(null);
     }
   };
 
@@ -133,10 +219,10 @@ export default function OrganizationPage() {
         <div>
           <h1 className="text-3xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-3">
             <Building2 className="h-8 w-8 text-indigo-500" />
-            Organization Management
+            Organization &amp; Billing
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Manage multi-tenant organizations, subscription tiers, workspaces, and member roles.
+            Manage multi-tenant organizations, subscription checkout, invoices, workspaces, and member roles.
           </p>
         </div>
 
@@ -200,14 +286,14 @@ export default function OrganizationPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Column: Plan & Workspaces */}
+          {/* Left Column: Plan, Invoices & Workspaces */}
           <div className="lg:col-span-2 space-y-6">
-            {/* SaaS Plan Card */}
+            {/* SaaS Subscription & Payment Gateway Card */}
             <div className="rounded-3xl border border-black/5 dark:border-white/10 bg-white dark:bg-[#0e0e11] p-6">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <span className="text-xs font-black uppercase tracking-widest text-indigo-500">
-                    Tenant Subscription
+                    Tenant Subscription &amp; Payment Gateway
                   </span>
                   <h2 className="text-xl font-black text-slate-900 dark:text-white mt-1">
                     {orgDetails.name}{' '}
@@ -216,41 +302,131 @@ export default function OrganizationPage() {
                     </span>
                   </h2>
                 </div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-black text-indigo-500">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {orgDetails.plan} PLAN
-                </span>
+                <div className="text-right">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-black text-indigo-500">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {orgDetails.plan} PLAN
+                  </span>
+                  {orgDetails.subscriptionEndsAt && orgDetails.plan !== 'FREE' && (
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      Renews {new Date(orgDetails.subscriptionEndsAt).toLocaleDateString()}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">
-                {orgDetails.description || 'Multi-tenant organization workspace hub.'}
+                {orgDetails.description || 'Upgrade via secure Checkout Gateway to unlock unlimited members & workspaces.'}
               </p>
 
               {isOrgOwner && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {['FREE', 'PRO', 'ENTERPRISE'].map((tier) => (
-                    <button
-                      key={tier}
-                      onClick={() => handlePlanChange(tier)}
-                      className={`rounded-2xl border p-4 text-left transition-all ${
-                        orgDetails.plan === tier
-                          ? 'border-indigo-500 bg-indigo-500/10'
-                          : 'border-black/10 dark:border-white/10 hover:border-indigo-500/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-black text-sm text-slate-900 dark:text-white">{tier}</span>
-                        {orgDetails.plan === tier && (
-                          <CheckCircle2 className="h-4 w-4 text-indigo-500" />
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {tier === 'FREE' && 'Up to 10 members'}
-                        {tier === 'PRO' && 'Unlimited members & boards'}
-                        {tier === 'ENTERPRISE' && 'Dedicated SSO & SLA'}
-                      </p>
-                    </button>
-                  ))}
+                  {[
+                    { id: 'FREE', price: '$0/mo', desc: 'Up to 10 members' },
+                    { id: 'PRO', price: '$29/mo', desc: 'Unlimited members & boards' },
+                    { id: 'ENTERPRISE', price: '$99/mo', desc: 'Multi-org, Audit & SLA' },
+                  ].map((tier) => {
+                    const isCurrent = orgDetails.plan === tier.id;
+                    const isBusy = checkoutLoading === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        disabled={isCurrent || Boolean(checkoutLoading)}
+                        onClick={() => handlePlanChange(tier.id)}
+                        className={`rounded-2xl border p-4 text-left transition-all flex flex-col justify-between ${
+                          isCurrent
+                            ? 'border-indigo-500 bg-indigo-500/10 cursor-default'
+                            : 'border-black/10 dark:border-white/10 hover:border-indigo-500/50 hover:shadow-md'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-sm text-slate-900 dark:text-white">
+                              {tier.id}
+                            </span>
+                            {isCurrent ? (
+                              <CheckCircle2 className="h-4 w-4 text-indigo-500" />
+                            ) : (
+                              <span className="text-xs font-black text-indigo-500">{tier.price}</span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1">{tier.desc}</p>
+                        </div>
+
+                        <div className="mt-4 pt-2 border-t border-black/5 dark:border-white/5 text-xs font-bold">
+                          {isCurrent ? (
+                            <span className="text-emerald-500">Current Plan</span>
+                          ) : isBusy ? (
+                            <span className="inline-flex items-center gap-1 text-indigo-500">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Redirecting...
+                            </span>
+                          ) : tier.id === 'FREE' ? (
+                            <span className="text-slate-400 hover:text-red-500">Downgrade</span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-indigo-500">
+                              <CreditCard className="h-3.5 w-3.5" /> Pay &amp; Upgrade →
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Billing & Invoice History */}
+            <div className="rounded-3xl border border-black/5 dark:border-white/10 bg-white dark:bg-[#0e0e11] p-6">
+              <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2 mb-4">
+                <Receipt className="h-5 w-5 text-indigo-500" />
+                Payment &amp; Invoice History ({billingHistory.length})
+              </h3>
+              {billingHistory.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No payment transactions yet. Upgrade to PRO or ENTERPRISE to generate your first invoice.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-[10px] font-black uppercase tracking-wider text-slate-400 border-b border-black/5 dark:border-white/10">
+                      <tr>
+                        <th className="py-2.5 pr-3">Transaction ID</th>
+                        <th className="py-2.5 px-3">Plan</th>
+                        <th className="py-2.5 px-3">Amount</th>
+                        <th className="py-2.5 px-3">Method</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 pl-3 text-right">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/5 dark:divide-white/5">
+                      {billingHistory.map((p) => (
+                        <tr key={p.id}>
+                          <td className="py-3 pr-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                            {p.transactionId || p.sessionId.slice(0, 16)}
+                          </td>
+                          <td className="py-3 px-3 font-black">{p.plan}</td>
+                          <td className="py-3 px-3 font-bold">${p.amount}.00</td>
+                          <td className="py-3 px-3 text-slate-500">{p.paymentMethod || p.provider}</td>
+                          <td className="py-3 px-3">
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                                p.status === 'PAID'
+                                  ? 'bg-emerald-500/15 text-emerald-500'
+                                  : p.status === 'PENDING'
+                                  ? 'bg-amber-500/15 text-amber-500'
+                                  : 'bg-slate-500/15 text-slate-400'
+                              }`}
+                            >
+                              {p.status}
+                            </span>
+                          </td>
+                          <td className="py-3 pl-3 text-right text-slate-400">
+                            {new Date(p.paidAt || p.createdAt).toLocaleDateString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
@@ -306,7 +482,7 @@ export default function OrganizationPage() {
                   required
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="Add registered user by email..."
+                  placeholder="Invite user by email..."
                   className="w-full rounded-xl border border-black/10 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-sm"
                 />
                 <div className="flex gap-2">
@@ -325,7 +501,7 @@ export default function OrganizationPage() {
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-3 py-2 text-xs font-bold text-white"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
-                    Add Member
+                    Invite
                   </button>
                 </div>
               </form>
@@ -395,7 +571,7 @@ export default function OrganizationPage() {
               Create New Organization
             </h3>
             <p className="text-xs text-slate-500 mb-5">
-              Includes an isolated tenant slug and a starter workspace automatically.
+              Starts on the FREE plan — upgrade anytime via the Billing Checkout Gateway.
             </p>
             <form onSubmit={handleCreateOrg} className="space-y-4">
               <div>
@@ -440,5 +616,19 @@ export default function OrganizationPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function OrganizationPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center py-24">
+          <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+        </div>
+      }
+    >
+      <OrganizationContent />
+    </Suspense>
   );
 }

@@ -5,9 +5,23 @@ import { InvitationService } from '../invitation/invitation.service';
 import { NotificationService } from '../notification/notification.service';
 
 const createWorkspace = async (userId: string, data: any): Promise<Workspace> => {
+  // Verify user is an Organization OWNER or ADMIN (plain invited Users cannot create workspaces)
+  const orgMembership = await prisma.organizationMember.findFirst({
+    where: {
+      userId,
+      ...(data.organizationId ? { organizationId: data.organizationId } : {}),
+      role: { in: ['OWNER', 'ADMIN'] },
+    },
+  });
+
+  if (!orgMembership) {
+    throw new Error('Forbidden: Only Organization Owners or Admins can create new workspaces.');
+  }
+
   const workspace = await prisma.workspace.create({
     data: {
       ...data,
+      organizationId: data.organizationId || orgMembership.organizationId,
       members: {
         create: [
           {

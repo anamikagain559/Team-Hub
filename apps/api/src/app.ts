@@ -76,8 +76,8 @@ app.use((err: any, req: Request, res: Response, next: any) => {
       message = 'An account or record with this information already exists.';
     } else if (errCode === 'P2003') {
       message = 'This action cannot be completed because it references a missing or linked record.';
-    } else if (errCode === 'P2021') {
-      message = 'Database schema is out of sync. Please run database sync (prisma db push).';
+    } else if (errCode === 'P2021' || errCode === 'P2022') {
+      message = 'Database schema is out of sync. Please run database sync (npx prisma db push).';
     } else if (errCode === 'P2025') {
       message = 'The requested record could not be found or was already removed.';
     } else if (errCode === 'P2028') {

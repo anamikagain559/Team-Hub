@@ -159,6 +159,63 @@ const useWorkspaceStore = create((set, get) => ({
     });
   },
 
+  // --- Billing & Payment Gateway ---
+  createBillingCheckout: async (organizationId, plan) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(
+      `${API_URL}/billing/create-checkout`,
+      { organizationId, plan },
+      { headers: { Authorization: accessToken } }
+    );
+    return response.data.data;
+  },
+
+  fetchBillingSession: async (sessionId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.get(`${API_URL}/billing/session/${sessionId}`, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
+  },
+
+  confirmBillingPayment: async (sessionId, paymentMethod) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(
+      `${API_URL}/billing/confirm`,
+      { sessionId, paymentMethod },
+      { headers: { Authorization: accessToken } }
+    );
+    return response.data.data;
+  },
+
+  cancelBillingPayment: async (sessionId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(
+      `${API_URL}/billing/cancel`,
+      { sessionId },
+      { headers: { Authorization: accessToken } }
+    );
+    return response.data.data;
+  },
+
+  downgradeOrgPlan: async (organizationId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(
+      `${API_URL}/billing/downgrade`,
+      { organizationId },
+      { headers: { Authorization: accessToken } }
+    );
+    return response.data.data;
+  },
+
+  fetchBillingHistory: async (organizationId) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.get(`${API_URL}/billing/organization/${organizationId}`, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data || [];
+  },
+
   // --- Projects (Kanban Boards) ---
   fetchProjects: async (workspaceId) => {
     const { accessToken } = useAuthStore.getState();
@@ -259,6 +316,14 @@ const useWorkspaceStore = create((set, get) => ({
     await axios.delete(`${API_URL}/tasks/attachments/${attachmentId}`, {
       headers: { Authorization: accessToken }
     });
+  },
+
+  generateTaskWithAI: async (payload) => {
+    const { accessToken } = useAuthStore.getState();
+    const response = await axios.post(`${API_URL}/ai/generate-task`, payload, {
+      headers: { Authorization: accessToken }
+    });
+    return response.data.data;
   },
 
   // --- Activity Logs ---

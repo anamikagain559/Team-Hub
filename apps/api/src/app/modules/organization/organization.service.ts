@@ -120,8 +120,13 @@ const getOrganizationById = async (organizationId: string, userId: string) => {
 };
 
 const updateOrganization = async (organizationId: string, data: any, actorRole?: string) => {
-  if (data.plan !== undefined && actorRole !== OrgRole.OWNER) {
-    throw new Error('Forbidden: Only the Organization OWNER can change the subscription plan');
+  if (data.plan !== undefined) {
+    if (actorRole !== OrgRole.OWNER) {
+      throw new Error('Forbidden: Only the Organization OWNER can change the subscription plan');
+    }
+    if (data.plan === SubscriptionPlan.PRO || data.plan === SubscriptionPlan.ENTERPRISE) {
+      throw new Error('Payment required: Please upgrade via the Billing Checkout Gateway.');
+    }
   }
 
   return await prisma.organization.update({
@@ -249,43 +254,63 @@ const removeOrgMember = async (organizationId: string, memberId: string, actorRo
 };
 
 const getSuperAdminOverview = async () => {
-  const [organizations, totalUsers, totalWorkspaces, totalProjects, recentActivities] =
-    await Promise.all([
-      prisma.organization.findMany({
-        include: {
-          members: {
-            where: { role: OrgRole.OWNER },
-            include: {
-              user: { select: { id: true, name: true, email: true, avatar: true } },
-            },
-            take: 1,
+  const [
+    organizations,
+    totalUsers,
+    totalWorkspaces,
+    totalProjects,
+    recentActivities,
+    revenueAgg,
+    recentPayments,
+  ] = await Promise.all([
+    prisma.organization.findMany({
+      include: {
+        members: {
+          where: { role: OrgRole.OWNER },
+          include: {
+            user: { select: { id: true, name: true, email: true, avatar: true } },
           },
-          workspaces: {
-            select: {
-              id: true,
-              name: true,
-              _count: { select: { projects: true, members: true } },
-            },
-          },
-          _count: {
-            select: { members: true, workspaces: true },
+          take: 1,
+        },
+        workspaces: {
+          select: {
+            id: true,
+            name: true,
+            _count: { select: { projects: true, members: true } },
           },
         },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.user.count(),
-      prisma.workspace.count(),
-      prisma.project.count(),
-      prisma.activity.findMany({
-        include: {
-          actor: { select: { id: true, name: true, avatar: true, email: true } },
-          organization: { select: { id: true, name: true, slug: true } },
-          workspace: { select: { id: true, name: true } },
+        _count: {
+          select: { members: true, workspaces: true },
         },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      }),
-    ]);
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.user.count(),
+    prisma.workspace.count(),
+    prisma.project.count(),
+    prisma.activity.findMany({
+      include: {
+        actor: { select: { id: true, name: true, avatar: true, email: true } },
+        organization: { select: { id: true, name: true, slug: true } },
+        workspace: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    prisma.payment.aggregate({
+      where: { status: 'PAID' },
+      _sum: { amount: true },
+    }),
+    prisma.payment.findMany({
+      where: { status: 'PAID' },
+      include: {
+        organization: { select: { name: true, slug: true } },
+        user: { select: { name: true, email: true } },
+      },
+      orderBy: { paidAt: 'desc' },
+      take: 15,
+    }),
+  ]);
 
   const PLAN_PRICE: Record<string, number> = {
     FREE: 0,
@@ -333,10 +358,12 @@ const getSuperAdminOverview = async () => {
       totalWorkspaces,
       totalProjects,
       estimatedMRR,
+      collectedRevenue: revenueAgg._sum.amount || 0,
       planBreakdown,
     },
     organizations: formattedOrgs,
     recentActivities,
+    recentPayments,
   };
 };
 

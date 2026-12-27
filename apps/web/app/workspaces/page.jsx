@@ -198,7 +198,7 @@ export default function WorkspacesPage() {
           </div>
           
           <div className="flex items-center space-x-4">
-             {(!currentOrganization || ['OWNER', 'ADMIN'].includes(currentOrganization.currentUserRole)) && (
+             {currentOrganization && ['OWNER', 'ADMIN'].includes(currentOrganization.currentUserRole) && (
                <button 
                   onClick={() => setIsModalOpen(true)}
                   className="group flex items-center space-x-3 px-5 py-3 rounded-xl bg-primary text-white font-black text-[11px] uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
@@ -337,8 +337,20 @@ export default function WorkspacesPage() {
                 </div>
               ))}
 
+              {/* Empty state for invited Users with no workspaces yet */}
+              {workspaces.filter((ws) => !currentOrganization || !ws.organizationId || ws.organizationId === currentOrganization.id).length === 0 &&
+                !(currentOrganization && ['OWNER', 'ADMIN'].includes(currentOrganization.currentUserRole)) && (
+                <div className="col-span-full rounded-[2.5rem] border border-dashed border-white/10 bg-white/[0.02] p-16 text-center">
+                  <Grid className="h-12 w-12 text-white/20 mx-auto mb-4" />
+                  <h3 className="text-2xl font-black text-white">No Workspaces Yet</h3>
+                  <p className="mt-2 text-sm text-white/40 max-w-md mx-auto">
+                    You will see your team workspaces here as soon as an Organization Admin invites you.
+                  </p>
+                </div>
+              )}
+
               {/* Advanced Create Card */}
-              {(!currentOrganization || ['OWNER', 'ADMIN'].includes(currentOrganization.currentUserRole)) && (
+              {currentOrganization && ['OWNER', 'ADMIN'].includes(currentOrganization.currentUserRole) && (
                 <div 
                   onClick={() => setIsModalOpen(true)}
                   className="group relative flex flex-col transition-all duration-500 hover:-translate-y-2"

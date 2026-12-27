@@ -56,6 +56,7 @@ export default function SuperAdminPanel() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [error, setError] = useState(null);
+  const [isForbidden, setIsForbidden] = useState(false);
 
   // Add / Edit Organization Modal state
   const [orgModalMode, setOrgModalMode] = useState(null); // 'create' | 'edit' | null
@@ -71,11 +72,14 @@ export default function SuperAdminPanel() {
   const loadOverview = async () => {
     setLoading(true);
     setError(null);
+    setIsForbidden(false);
     try {
       const res = await fetchSuperAdminOverview();
       setData(res);
     } catch (err) {
-      setError(err.response?.data?.message || 'Access denied. Super Admin privileges required.');
+      const status = err.response?.status;
+      setIsForbidden(status === 401 || status === 403);
+      setError(err.response?.data?.message || 'Failed to load Super Admin dashboard data.');
     } finally {
       setLoading(false);
     }
@@ -228,6 +232,7 @@ export default function SuperAdminPanel() {
   };
 
   const stats = data?.stats || {};
+  const recentPayments = data?.recentPayments || [];
   const organizations = (data?.organizations || []).filter((org) => {
     const q = search.toLowerCase();
     return (
@@ -567,14 +572,27 @@ export default function SuperAdminPanel() {
           ) : error ? (
             <div className="rounded-2xl border border-red-200 bg-white p-12 text-center max-w-lg mx-auto mt-10 shadow-sm">
               <Lock className="h-12 w-12 text-red-500 mx-auto mb-3" />
-              <h2 className="text-xl font-black text-slate-900">Super Admin Access Only</h2>
+              <h2 className="text-xl font-black text-slate-900">
+                {isForbidden ? 'Super Admin Access Only' : 'Could Not Load Dashboard'}
+              </h2>
               <p className="text-sm text-slate-500 mt-2">{error}</p>
-              <Link
-                href="/workspaces"
-                className="mt-6 inline-flex rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white"
-              >
-                Go to My Workspaces
-              </Link>
+              <div className="mt-6 flex items-center justify-center gap-3">
+                {!isForbidden && (
+                  <button
+                    onClick={loadOverview}
+                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 text-xs font-bold text-white"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Try Again
+                  </button>
+                )}
+                <Link
+                  href="/workspaces"
+                  className="inline-flex rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-5 py-2.5 text-xs font-bold text-slate-700"
+                >
+                  Go to My Workspaces
+                </Link>
+              </div>
             </div>
           ) : (
             <>
@@ -606,7 +624,7 @@ export default function SuperAdminPanel() {
                     {
                       label: 'Estimated MRR',
                       value: `$${stats.estimatedMRR || 0}`,
-                      sub: `${stats.planBreakdown?.FREE || 0} Free tenants`,
+                      sub: `$${stats.collectedRevenue || 0} total collected`,
                       icon: DollarSign,
                       bg: 'bg-amber-50 text-amber-600',
                     },
@@ -636,6 +654,63 @@ export default function SuperAdminPanel() {
               {/* Organizations Table (Overview + Organizations tab) */}
               {(activeTab === 'overview' || activeTab === 'organizations') &&
                 renderOrganizationsTable()}
+
+              {/* Recent Paid Subscriptions / Gateway Transactions (Overview) */}
+              {activeTab === 'overview' && (
+                <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+                  <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Recent Gateway Payments ({recentPayments.length})
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Verified subscription upgrades across all tenant organizations
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-black text-emerald-700">
+                      Collected: ${stats.collectedRevenue || 0}.00
+                    </span>
+                  </div>
+                  {recentPayments.length === 0 ? (
+                    <p className="p-6 text-xs text-slate-400 text-center">
+                      No gateway payments recorded yet.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100">
+                          <tr>
+                            <th className="px-5 py-3">Transaction ID</th>
+                            <th className="px-5 py-3">Organization</th>
+                            <th className="px-5 py-3">Paid By</th>
+                            <th className="px-5 py-3">Plan</th>
+                            <th className="px-5 py-3">Amount</th>
+                            <th className="px-5 py-3">Method</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {recentPayments.map((p) => (
+                            <tr key={p.id} className="hover:bg-slate-50/70">
+                              <td className="px-5 py-3 font-mono text-slate-600">
+                                {p.transactionId || p.sessionId}
+                              </td>
+                              <td className="px-5 py-3 font-bold text-slate-900">
+                                {p.organization?.name}
+                              </td>
+                              <td className="px-5 py-3 text-slate-600">{p.user?.email}</td>
+                              <td className="px-5 py-3 font-black text-indigo-600">{p.plan}</td>
+                              <td className="px-5 py-3 font-bold text-emerald-700">${p.amount}.00</td>
+                              <td className="px-5 py-3 text-slate-500">
+                                {p.paymentMethod || p.provider}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Super Admin Profile Tab */}
               {activeTab === 'profile' && (

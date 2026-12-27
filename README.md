@@ -76,7 +76,8 @@ npm run dev
 ```
 
 ### 4. Default Demo Credentials
-- **Admin Email**: `admin@teamhub.com` (Password: `admin123`)
+- **SuperAdmin Email**: `admin@teamhub.com` (Password: `admin123`)
+- **Admin Email**: `test33@gmail.com` (Password: `12345678`)
 - **Member Email**: `member@teamhub.com` (Password: `member123`)
 
 ---

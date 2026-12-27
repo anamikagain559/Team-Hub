@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Loader2, Mail, Lock, ArrowRight } from 'lucide-react';
+import { Loader2, Mail, Lock, ArrowRight, ShieldAlert, Building2, User } from 'lucide-react';
 import useAuthStore from '../../../store/useAuthStore';
 
 const loginSchema = z.object({
@@ -13,24 +13,66 @@ const loginSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
+const DEMO_ACCOUNTS = [
+  {
+    id: 'superadmin',
+    label: 'Super Admin',
+    sub: 'Platform Console',
+    email: process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || 'admin@teamhub.com',
+    password: process.env.NEXT_PUBLIC_SUPER_ADMIN_PASSWORD || 'admin123',
+    icon: ShieldAlert,
+    accent: 'border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300',
+  },
+  {
+    id: 'admin',
+    label: 'Admin',
+    sub: 'Org & Workspace',
+    email: 'lead@teamhub.com',
+    password: 'lead123',
+    icon: Building2,
+    accent: 'border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300',
+  },
+  {
+    id: 'member',
+    label: 'Member',
+    sub: 'Team Member',
+    email: 'member@teamhub.com',
+    password: 'member123',
+    icon: User,
+    accent: 'border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300',
+  },
+];
+
 function LoginForm() {
   const { login, isLoading, error } = useAuthStore();
+  const [activeDemo, setActiveDemo] = useState(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get('redirect');
-  const { register, handleSubmit, formState: { errors } } = useForm({
+  const upgradePlan = searchParams.get('upgradePlan');
+
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    formState: { errors },
+  } = useForm({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || 'admin@teamhub.com',
-      password: process.env.NEXT_PUBLIC_SUPER_ADMIN_PASSWORD || 'admin123',
+      email: '',
+      password: '',
     },
   });
 
-  const onSubmit = async (data) => {
+  const performLogin = async (email, password) => {
     try {
-      await login(data.email, data.password);
+      await login(email, password);
       if (redirectUrl) {
         router.push(redirectUrl);
+        return;
+      }
+      if (upgradePlan && ['PRO', 'ENTERPRISE'].includes(upgradePlan)) {
+        router.push(`/dashboard/organization?autoCheckout=${encodeURIComponent(upgradePlan)}`);
         return;
       }
       const loggedInUser = useAuthStore.getState().user;
@@ -41,22 +83,73 @@ function LoginForm() {
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      setActiveDemo(null);
     }
+  };
+
+  const onSubmit = async (data) => {
+    await performLogin(data.email, data.password);
+  };
+
+  const handleQuickDemoLogin = async (account) => {
+    setActiveDemo(account.id);
+    setValue('email', account.email, { shouldValidate: true });
+    setValue('password', account.password, { shouldValidate: true });
+    await performLogin(account.email, account.password);
   };
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a] px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md space-y-8">
+      <div className="w-full max-w-md space-y-7">
         <div className="text-center">
-          <h2 className="mt-6 text-3xl font-bold tracking-tight text-white">
+          <h2 className="mt-4 text-3xl font-bold tracking-tight text-white">
             Welcome back
           </h2>
           <p className="mt-2 text-sm text-gray-400">
-            Log in to your TeamHub account to continue
+            Log in to your TeamHub account or try a 1-click role demo
           </p>
         </div>
 
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit(onSubmit)}>
+        {/* 3 Quick Role Demo Login Buttons */}
+        <div className="space-y-2.5">
+          <div className="text-[11px] font-black uppercase tracking-widest text-gray-500 text-center">
+            Quick Demo Login
+          </div>
+          <div className="grid grid-cols-3 gap-2.5">
+            {DEMO_ACCOUNTS.map((acc) => {
+              const Icon = acc.icon;
+              const busy = isLoading && activeDemo === acc.id;
+              return (
+                <button
+                  key={acc.id}
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => handleQuickDemoLogin(acc)}
+                  className={`flex flex-col items-center justify-center rounded-xl border p-3 text-center transition-all disabled:opacity-50 ${acc.accent}`}
+                >
+                  {busy ? (
+                    <Loader2 className="h-4 w-4 animate-spin mb-1" />
+                  ) : (
+                    <Icon className="h-4 w-4 mb-1" />
+                  )}
+                  <span className="text-xs font-black text-white">{acc.label}</span>
+                  <span className="text-[10px] opacity-75 mt-0.5">{acc.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="relative flex items-center py-1">
+          <div className="flex-grow border-t border-white/10" />
+          <span className="mx-3 shrink text-[11px] font-bold uppercase tracking-widest text-gray-500">
+            Or sign in with email
+          </span>
+          <div className="flex-grow border-t border-white/10" />
+        </div>
+
+        <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
           <div className="space-y-4 rounded-md shadow-sm">
             <div className="relative">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
@@ -75,7 +168,7 @@ function LoginForm() {
 
             <div className="relative">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                <Lock className="h-5 w-5 text-gray-gray-500 text-gray-500" />
+                <Lock className="h-5 w-5 text-gray-500" />
               </div>
               <input
                 {...register('password')}
@@ -101,7 +194,7 @@ function LoginForm() {
               disabled={isLoading}
               className="group relative flex w-full justify-center rounded-xl bg-primary px-3 py-3 text-sm font-semibold text-white hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-[#0a0a0a] disabled:opacity-50"
             >
-              {isLoading ? (
+              {isLoading && !activeDemo ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
                 <>
@@ -115,7 +208,7 @@ function LoginForm() {
 
         <div className="text-center">
           <p className="text-sm text-gray-400">
-            Don't have an account?{' '}
+            Don&apos;t have an account?{' '}
             <Link href="/register" className="font-medium text-primary hover:text-primary/80">
               Register here
             </Link>

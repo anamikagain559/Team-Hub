@@ -15,6 +15,7 @@ import {
   Paperclip,
   Loader2,
   AlertCircle,
+  Sparkles,
 } from 'lucide-react';
 
 const COLUMNS = [
@@ -34,7 +35,7 @@ const PRIORITY_STYLES = {
 export default function ProjectBoardPage() {
   const params = useParams();
   const projectId = params?.projectId;
-  const { fetchProjectById, createTask, updateTaskStatus } = useWorkspaceStore();
+  const { fetchProjectById, createTask, updateTaskStatus, generateTaskWithAI } = useWorkspaceStore();
   const { user } = useAuthStore();
 
   const [project, setProject] = useState(null);
@@ -51,6 +52,7 @@ export default function ProjectBoardPage() {
     dueDate: '',
   });
   const [creating, setCreating] = useState(false);
+  const [generatingAI, setGeneratingAI] = useState(false);
 
   const loadBoard = async () => {
     if (!projectId) return;
@@ -91,6 +93,36 @@ export default function ProjectBoardPage() {
       await updateTaskStatus(taskId, targetStatus);
     } catch (err) {
       loadBoard();
+    }
+  };
+
+  const handleGenerateWithAI = async () => {
+    if (!newTask.title.trim()) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Enter a Task Title First',
+        text: 'Type a short task title and click AI Generate to auto-fill description & priority.',
+        timer: 2200,
+        showConfirmButton: false,
+      });
+      return;
+    }
+    setGeneratingAI(true);
+    try {
+      const aiResult = await generateTaskWithAI({
+        title: newTask.title.trim(),
+        projectName: project?.name,
+        dueDate: newTask.dueDate || null,
+      });
+      setNewTask((prev) => ({
+        ...prev,
+        description: aiResult.description || prev.description,
+        priority: aiResult.priority || prev.priority,
+      }));
+    } catch (err) {
+      // GlobalErrorHandler shows the clean SweetAlert2 error
+    } finally {
+      setGeneratingAI(false);
     }
   };
 
@@ -318,7 +350,22 @@ export default function ProjectBoardPage() {
               </div>
 
               <div>
-                <label className="text-xs font-bold uppercase text-slate-500">Description</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase text-slate-500">Description</label>
+                  <button
+                    type="button"
+                    onClick={handleGenerateWithAI}
+                    disabled={generatingAI}
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 px-2.5 py-1 text-[11px] font-black text-indigo-400 transition-colors disabled:opacity-50"
+                  >
+                    {generatingAI ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3 w-3" />
+                    )}
+                    {generatingAI ? 'Generating...' : 'AI Generate Description & Priority'}
+                  </button>
+                </div>
                 <textarea
                   rows={3}
                   value={newTask.description}

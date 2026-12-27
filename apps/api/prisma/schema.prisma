@@ -68,22 +68,25 @@ model User {
   taskAttachments TaskAttachment[]
   reactions       Reaction[]
   activities      Activity[]           @relation("ActivityActor")
+  payments        Payment[]
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 }
 
 model Organization {
-  id          String               @id @default(uuid())
-  name        String
-  slug        String               @unique
-  description String?
-  logo        String?
-  plan        SubscriptionPlan     @default(FREE)
-  members     OrganizationMember[]
-  workspaces  Workspace[]
-  activities  Activity[]
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  id                 String               @id @default(uuid())
+  name               String
+  slug               String               @unique
+  description        String?
+  logo               String?
+  plan               SubscriptionPlan     @default(FREE)
+  subscriptionEndsAt DateTime?
+  members            OrganizationMember[]
+  workspaces         Workspace[]
+  activities         Activity[]
+  payments           Payment[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
 }
 
 model OrganizationMember {
@@ -277,6 +280,33 @@ model Activity {
   goalId         String?
   goal           Goal?         @relation(fields: [goalId], references: [id], onDelete: Cascade)
   createdAt      DateTime      @default(now())
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+}
+
+model Payment {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan           SubscriptionPlan
+  amount         Int
+  currency       String           @default("USD")
+  provider       String           @default("SANDBOX")
+  sessionId      String           @unique
+  transactionId  String?
+  paymentMethod  String?
+  status         PaymentStatus    @default(PENDING)
+  paidAt         DateTime?
+  periodEnd      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 }
 
 enum InvitationStatus {

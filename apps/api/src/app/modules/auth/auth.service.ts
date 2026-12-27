@@ -46,22 +46,21 @@ const registerUser = async (data: any): Promise<any> => {
   await syncPendingInvitations(user.id, user.email);
 
   let organization = null;
+  const pendingUpgradePlan =
+    plan && ['PRO', 'ENTERPRISE'].includes(plan) ? (plan as SubscriptionPlan) : null;
 
   if (organizationName && organizationName.trim().length >= 2) {
     const cleanOrgName = organizationName.trim();
     const baseSlug = slugify(cleanOrgName) || 'org';
     const existing = await prisma.organization.findUnique({ where: { slug: baseSlug } });
     const slug = existing ? `${baseSlug}-${Math.floor(1000 + Math.random() * 9000)}` : baseSlug;
-    const selectedPlan =
-      plan && ['FREE', 'PRO', 'ENTERPRISE'].includes(plan)
-        ? (plan as SubscriptionPlan)
-        : SubscriptionPlan.FREE;
 
+    // Paid plans start on FREE until payment is confirmed via Checkout Gateway
     organization = await prisma.organization.create({
       data: {
         name: cleanOrgName,
         slug,
-        plan: selectedPlan,
+        plan: SubscriptionPlan.FREE,
         members: {
           create: [{ userId: user.id, role: OrgRole.OWNER }],
         },
@@ -73,6 +72,7 @@ const registerUser = async (data: any): Promise<any> => {
   return {
     ...userWithoutPassword,
     organization,
+    pendingUpgradePlan,
   };
 };
 
